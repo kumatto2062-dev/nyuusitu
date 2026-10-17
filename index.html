@@ -58,8 +58,16 @@ h1{
   border-radius:16px;margin-top:10px;border:none;box-shadow:0 8px 18px rgba(79,109,245,.20);
   cursor:pointer;transition:.18s;
 }
+.main-btn:disabled{opacity:.6;cursor:wait}
 .main-btn:hover{transform:translateY(-1px);box-shadow:0 11px 22px rgba(79,109,245,.25)}
 .main-btn:active,.icon-btn:active,.delete:active,.order-btn:active{transform:scale(.98)}
+.reset-btn{
+  display:block;margin:18px auto 0;padding:10px 18px;
+  border:1px solid var(--danger);border-radius:12px;background:#fff;
+  color:#c63c4c;font-size:14px;font-weight:700;cursor:pointer;
+}
+.reset-btn:hover{background:#fff1f3}
+.reset-btn:disabled{opacity:.55;cursor:wait}
 label{font-size:16px;font-weight:800;display:block;margin-bottom:9px}
 input,textarea{
   width:100%;font-size:17px;padding:13px 14px;border-radius:14px;
@@ -72,7 +80,7 @@ textarea{height:130px;resize:vertical;line-height:1.6}
 .section-title span{font-size:20px}
 .section-title strong{font-size:18px}
 .item{
-  display:grid;grid-template-columns:54px minmax(130px,1fr) 76px 86px 54px 44px;
+  display:grid;grid-template-columns:54px minmax(130px,1fr) 86px 54px 54px 44px;
   align-items:center;gap:9px;background:var(--card);border:1px solid var(--line);
   border-radius:20px;padding:12px;margin-bottom:11px;box-shadow:var(--shadow-sm);
 }
@@ -84,10 +92,6 @@ textarea{height:130px;resize:vertical;line-height:1.6}
 .minus{background:linear-gradient(135deg,#ff6875,#e94d5e)}
 .plus{background:linear-gradient(135deg,#25bd88,#0c9d6b)}
 .item-name{min-width:0;font-weight:800;font-size:18px;overflow-wrap:anywhere;line-height:1.35}
-.count{
-  text-align:center;font-size:28px;font-weight:900;color:var(--accent);
-  background:#f1f4ff;border-radius:13px;padding:9px 4px;
-}
 .item-step-input{width:100%}
 .item-step-input input{font-size:15px;padding:10px;text-align:center}
 .delete,.order-btn{
@@ -132,8 +136,8 @@ textarea{height:130px;resize:vertical;line-height:1.6}
     gap:7px;padding:9px;border-radius:17px;
   }
   .icon-btn{width:45px;height:45px;font-size:23px;border-radius:13px}
-  .item-name{font-size:15px}
-  .count{font-size:22px;padding:8px 2px}
+  .item-name{font-size:15px;grid-column:2 / 4}
+  .plus{grid-column:4;grid-row:1}
   .item-step-input{grid-column:2;grid-row:2}
   .item-step-input input{font-size:14px;padding:8px}
   .delete{grid-column:3;grid-row:2;padding:8px 5px}
@@ -149,6 +153,7 @@ textarea{height:130px;resize:vertical;line-height:1.6}
 
 <div id="totalBox">
   現在人数：<span id="total">0</span> / <span id="goal">0</span>人
+  <button id="resetTotalBtn" class="reset-btn" type="button">合計人数をリセット</button>
 </div>
 
 <button id="setGoalBtn" class="main-btn">目標人数を設定する</button>
@@ -159,7 +164,7 @@ textarea{height:130px;resize:vertical;line-height:1.6}
   <div class="section-title"><span>➕</span><strong>新しい項目を追加</strong></div>
   <input id="newItemName" placeholder="項目名（例：受付A）">
   <input id="newItemStep" type="number" min="1" value="1" placeholder="1回の増減人数" style="margin-top:10px">
-  <button id="addBtn" class="main-btn">項目を追加する</button>
+  <button id="addBtn" class="main-btn" type="button">項目を追加する</button>
 </div>
 
 <div class="card">
@@ -259,17 +264,41 @@ function normalizeItems(data){
   }));
 }
 
+function showSaveError(err){
+  const code=String(err?.code || "");
+  let message;
+  if(!firebaseReady){
+    message="Firebaseに接続できていません。インターネット接続を確認し、ページを再読み込みしてください。";
+  }else if(/permission|denied/i.test(code + " " + (err?.message || ""))){
+    message="Firebaseへの読み書きが許可されていません。Realtime Databaseのルールと、接続先の設定を確認してください。";
+  }else{
+    message="保存に失敗しました。通信状態を確認して、もう一度お試しください。";
+  }
+  if(code) message+=`\nエラーコード：${code}`;
+  setStatus(message,true);
+  alert(message);
+}
+
 async function updateItemsTransaction(change,statusText="保存しました"){
-  if(!firebaseReady) return;
+  if(!firebaseReady){
+    showSaveError();
+    return false;
+  }
   try{
     const result=await db.ref(path("items")).transaction(current=>{
       const currentItems=normalizeItems(current);
       return change(currentItems);
     });
-    if(result.committed) setStatus(statusText);
+    if(!result.committed) throw new Error("更新が確定しませんでした。");
+    // 保存確定後の値で描画し、追加結果をすぐ画面に反映する。
+    items=normalizeItems(result.snapshot.val());
+    render();
+    setStatus(statusText);
+    return true;
   }catch(err){
     console.error(err);
-    setStatus("保存に失敗しました。FirebaseのDatabaseルールを確認してください。",true);
+    showSaveError(err);
+    return false;
   }
 }
 
@@ -283,6 +312,24 @@ function changeCount(itemId,direction){
     return currentItems;
   },"人数を保存しました");
 }
+
+$("resetTotalBtn").addEventListener("click",async()=>{
+  if(!firebaseReady){
+    alert("Firebaseに接続できていないためリセットできません。");
+    return;
+  }
+  if(!confirm("合計人数を0人にリセットしますか？\n各項目のカウントがすべて0になります。\n項目名・増減人数・目標人数・定期文章はそのまま残ります。\n同じ部屋を開いている他の端末にも反映されます。")) return;
+
+  const button=$("resetTotalBtn");
+  button.disabled=true;
+  setStatus("人数をリセット中…");
+  try{
+    await updateItemsTransaction(currentItems=>currentItems.map(item=>({...item,count:0})),
+      "合計人数をリセットしました");
+  }finally{
+    button.disabled=false;
+  }
+});
 
 function render(){
   updateTotal();
@@ -298,7 +345,6 @@ function render(){
     div.innerHTML = `
       <button class="icon-btn minus" type="button">−</button>
       <div class="item-name">${safeText(item.name)}</div>
-      <div class="count">${item.count}</div>
       <div class="item-step-input">
         <input type="number" min="1" value="${item.step}" aria-label="増減人数">
       </div>
@@ -385,22 +431,42 @@ $("setGoalBtn").addEventListener("click",()=>{
   $("goalCloseBtn").addEventListener("click",closePopup);
 });
 
-$("addBtn").addEventListener("click",()=>{
+$("addBtn").addEventListener("click",async()=>{
+  const button=$("addBtn");
+  if(button.disabled) return;
   const name=$("newItemName").value.trim();
-  const step=Math.max(1,Number($("newItemStep").value)||1);
+  const rawStep=Number($("newItemStep").value);
+  const step=Math.max(1,rawStep||1);
 
   if(!name){
     alert("項目名を入力してください");
     $("newItemName").focus();
     return;
   }
+  if(!Number.isSafeInteger(step)){
+    alert("増減人数は1以上の整数を入力してください。");
+    $("newItemStep").focus();
+    return;
+  }
 
-  updateItemsTransaction(currentItems=>{
-    currentItems.push({id:makeItemId(),name,step,count:0});
-    return currentItems;
-  },"項目を追加しました");
-  $("newItemName").value="";
-  $("newItemStep").value="1";
+  // トランザクションの再実行時にも同じIDを使用する。
+  const newItem={id:makeItemId(),name,step,count:0};
+  button.disabled=true;
+  button.textContent="追加中…";
+  setStatus("項目を追加中…");
+  try{
+    const saved=await updateItemsTransaction(currentItems=>{
+      if(!currentItems.some(item=>item.id===newItem.id)) currentItems.push({...newItem});
+      return currentItems;
+    },"項目を追加しました");
+    if(saved){
+      if($("newItemName").value.trim()===name) $("newItemName").value="";
+      if(Number($("newItemStep").value)===rawStep) $("newItemStep").value="1";
+    }
+  }finally{
+    button.disabled=false;
+    button.textContent="項目を追加する";
+  }
 });
 
 $("saveTeikiBtn").addEventListener("click",async()=>{
@@ -586,7 +652,8 @@ function startFirebase(){
     loadShared();
   }catch(err){
     console.error(err);
-    setStatus("Firebase接続エラー。基本操作は画面上で利用できます。",true);
+    firebaseReady=false;
+    setStatus("Firebase接続エラー。ページを再読み込みしてください。",true);
     render();
   }
 }
