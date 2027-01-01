@@ -1,0 +1,30 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "liveViewV1": {
+      "$key": {
+        ".read": true,
+        ".write": "auth != null && auth.uid === 'REPLACE_WITH_VERIFIED_EDITOR_UID' && newData.exists()",
+        ".validate": "$key.matches(/^[a-f0-9]{32}$/) && newData.hasChildren(['schema','revision','active','total','goal','updatedAt']) && (!data.exists() || newData.child('revision').val() > data.child('revision').val())",
+        "schema": {".validate":"newData.val() === 1"},
+        "revision": {".validate":"newData.isNumber() && newData.val() >= 0 && newData.val() % 1 === 0"},
+        "active": {".validate":"newData.isBoolean()"},
+        "total": {".validate":"newData.isNumber()"},
+        "goal": {".validate":"newData.isNumber() && newData.val() >= 0"},
+        "updatedAt": {".validate":"newData.isNumber() && newData.val() >= 0"},
+        "$other": {".validate":false}
+      }
+    },
+    "share": {
+      "$key": {
+        ".read": "auth != null && auth.uid === 'REPLACE_WITH_VERIFIED_EDITOR_UID'",
+        ".write": false
+      }
+    },
+    "$room": {
+      ".read": "$room !== 'liveViewV1' && $room !== 'share' && $room !== 'editorAccessV1' && auth != null && auth.uid === 'REPLACE_WITH_VERIFIED_EDITOR_UID'",
+      ".write": "$room !== 'liveViewV1' && $room !== 'share' && $room !== 'editorAccessV1' && auth != null && auth.uid === 'REPLACE_WITH_VERIFIED_EDITOR_UID'"
+    }
+  }
+}
