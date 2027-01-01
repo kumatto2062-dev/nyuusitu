@@ -171,6 +171,16 @@ textarea{height:130px;resize:vertical;line-height:1.6}
 #signOutBtn{border:1px solid var(--line);background:white;border-radius:8px;padding:6px 10px;color:var(--text)}
 #notice{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);max-width:calc(100% - 30px);background:#26324a;color:#fff;border-radius:10px;padding:12px 16px;font-weight:700;z-index:1200;text-align:center;overflow-wrap:anywhere}
 .icon-btn:disabled,.order-btn:disabled,.delete:disabled{opacity:.55;cursor:not-allowed}
+.auth-secondary{background:#edf0ff;color:#3a4fa8;box-shadow:none}
+.auth-link{display:block;margin:14px auto 0;padding:10px;border:0;background:none;color:#3a4fa8;font-weight:750;cursor:pointer}
+#accessStatus{font-weight:750;color:#394f99;line-height:1.5}
+.access-list{display:grid;gap:8px}
+.access-person{border:1px solid var(--line);border-radius:12px;padding:10px;display:grid;gap:5px;overflow-wrap:anywhere;background:#f8fafc}
+.access-person small{color:var(--muted)}
+.access-person .person-actions{display:flex;gap:6px;flex-wrap:wrap}
+.access-person button{border:0;border-radius:8px;padding:8px 12px;background:var(--accent);color:white;font-weight:750;cursor:pointer}
+.access-person button.reject{background:#f3e9eb;color:#b92d41}
+.access-person button:disabled{opacity:.55;cursor:wait}
 </style>
 </head>
 <body>
@@ -178,7 +188,8 @@ textarea{height:130px;resize:vertical;line-height:1.6}
 <h1>入室人数管理ツール</h1>
 <div id="status">接続中…</div>
 
-<div id="loginPanel" class="card" hidden><h2>管理者ログイン</h2><p class="hint">配信者・管理スタッフのアカウントでログインしてください。閲覧用URLはログイン不要です。</p><form id="loginForm"><label for="mail">メールアドレス</label><input type="email" id="mail" autocomplete="username" required><label for="password" style="margin-top:12px">パスワード</label><input type="password" id="password" autocomplete="current-password" required><button class="main-btn" id="loginBtn">ログイン</button></form></div>
+<div id="loginPanel" class="card" hidden><h2>管理者ログイン</h2><p class="hint">配信者・管理スタッフは個別アカウントでログインします。初回は登録・メール認証・管理者の承認が必要です。閲覧用URLはログイン不要です。</p><form id="loginForm"><label for="mail">メールアドレス</label><input type="email" id="mail" autocomplete="username" required><label for="password" style="margin-top:12px">パスワード</label><input type="password" id="password" autocomplete="current-password" required><button class="main-btn" id="loginBtn">ログイン</button><button class="main-btn auth-secondary" id="registerBtn" type="button">新規アカウントを登録</button><button class="auth-link" id="resetPasswordBtn" type="button">パスワードを再設定</button></form></div>
+<div id="accessPanel" class="card" hidden><h2>編集者の承認</h2><p id="accessEmail" class="hint"></p><p id="accessStatus" role="status">権限を確認中…</p><div id="verifyActions" hidden><p class="hint">メールアドレスが本人のものであることを確認してから申請してください。</p><button class="main-btn" id="sendVerificationBtn" type="button">メール認証リンクを送信</button><button class="main-btn auth-secondary" id="verifyRefreshBtn" type="button">認証済み・再確認</button></div><form id="accessRequestForm" hidden><label for="requestName">配信者・スタッフ名</label><input id="requestName" maxlength="80" placeholder="管理者が分かる名前" required><button class="main-btn" id="requestAccessBtn">編集権限を申請する</button></form><button class="auth-link" id="switchAccountBtn" type="button">ログアウト・別アカウント</button></div>
 <div id="viewerPanel" class="card" hidden><h2 id="viewerTitle">入室耐久の進捗（閲覧用）</h2><div id="viewerNumbers" hidden><span class="viewer-count" id="viewerTotal">—</span><span class="viewer-goal"> / <span id="viewerGoal">—</span>人</span><div id="viewerRemaining" class="viewer-remaining"></div></div><p id="viewerMessage" class="hint" role="status">接続中…</p><p class="hint">この画面は人数の確認専用です。</p></div>
 <div id="operatorArea" hidden>
 <div id="sessionBanner"><span id="sessionLabel">管理者用</span><button id="signOutBtn" type="button" hidden>ログアウト</button></div>
@@ -214,6 +225,7 @@ textarea{height:130px;resize:vertical;line-height:1.6}
   <button id="stopShareBtn" class="main-btn share-stop" hidden>共有を停止</button>
 </div>
 </div>
+<section id="adminPanel" class="card" hidden><div class="section-title"><span>👤</span><strong>編集者管理（管理者のみ）</strong></div><p class="hint">メール認証済みの申請者を確認し、承認または却下します。承認を解除すると相手の編集権限がなくなります。</p><h3>承認待ち</h3><div id="requestList" class="access-list"></div><h3>承認済み編集者</h3><div id="editorList" class="access-list"></div></section>
 <div id="notice" hidden role="status"></div>
 
 <div id="popupOverlay">
