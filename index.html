@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <title>入室人数管理ツール v0.2.0</title>
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <style>
 *{box-sizing:border-box}
@@ -188,8 +189,8 @@ textarea{height:130px;resize:vertical;line-height:1.6}
 <h1>入室人数管理ツール</h1>
 <div id="status">接続中…</div>
 
-<div id="loginPanel" class="card" hidden><h2>管理者ログイン</h2><p class="hint">配信者・管理スタッフは個別アカウントでログインします。初回は登録・メール認証・管理者の承認が必要です。閲覧用URLはログイン不要です。</p><form id="loginForm"><label for="mail">メールアドレス</label><input type="email" id="mail" autocomplete="username" required><label for="password" style="margin-top:12px">パスワード</label><input type="password" id="password" autocomplete="current-password" required><button class="main-btn" id="loginBtn">ログイン</button><button class="main-btn auth-secondary" id="registerBtn" type="button">新規アカウントを登録</button><button class="auth-link" id="resetPasswordBtn" type="button">パスワードを再設定</button></form></div>
-<div id="accessPanel" class="card" hidden><h2>編集者の承認</h2><p id="accessEmail" class="hint"></p><p id="accessStatus" role="status">権限を確認中…</p><div id="verifyActions" hidden><p class="hint">メールアドレスが本人のものであることを確認してから申請してください。</p><button class="main-btn" id="sendVerificationBtn" type="button">メール認証リンクを送信</button><button class="main-btn auth-secondary" id="verifyRefreshBtn" type="button">認証済み・再確認</button></div><form id="accessRequestForm" hidden><label for="requestName">配信者・スタッフ名</label><input id="requestName" maxlength="80" placeholder="管理者が分かる名前" required><button class="main-btn" id="requestAccessBtn">編集権限を申請する</button></form><button class="auth-link" id="switchAccountBtn" type="button">ログアウト・別アカウント</button></div>
+<div id="loginPanel" class="card" hidden><h2>管理者ログイン</h2><p class="hint">管理者はログインして編集URLを発行できます。スタッフ・配信者は共有された編集URLを開くだけで編集可能。閲覧用URLもログイン不要です。</p><form id="loginForm"><label for="mail">メールアドレス</label><input type="email" id="mail" autocomplete="username" required><label for="password" style="margin-top:12px">パスワード</label><input type="password" id="password" autocomplete="current-password" required><button class="main-btn" id="loginBtn">ログイン</button><button class="auth-link" id="resetPasswordBtn" type="button">パスワードを再設定</button></form></div>
+<div id="accessPanel" class="card" hidden><h2>アクセス確認</h2><p id="accessStatus" role="status">編集URLを確認中…</p><button class="auth-link" id="switchAccountBtn" type="button">ログアウト・別アカウント</button></div>
 <div id="viewerPanel" class="card" hidden><h2 id="viewerTitle">入室耐久の進捗（閲覧用）</h2><div id="viewerNumbers" hidden><span class="viewer-count" id="viewerTotal">—</span><span class="viewer-goal"> / <span id="viewerGoal">—</span>人</span><div id="viewerRemaining" class="viewer-remaining"></div></div><p id="viewerMessage" class="hint" role="status">接続中…</p><p class="hint">この画面は人数の確認専用です。</p></div>
 <div id="operatorArea" hidden>
 <div id="sessionBanner"><span id="sessionLabel">管理者用</span><button id="signOutBtn" type="button" hidden>ログアウト</button></div>
@@ -225,7 +226,7 @@ textarea{height:130px;resize:vertical;line-height:1.6}
   <button id="stopShareBtn" class="main-btn share-stop" hidden>共有を停止</button>
 </div>
 </div>
-<section id="adminPanel" class="card" hidden><div class="section-title"><span>👤</span><strong>編集者管理（管理者のみ）</strong></div><p class="hint">メール認証済みの申請者を確認し、承認または却下します。承認を解除すると相手の編集権限がなくなります。</p><h3>承認待ち</h3><div id="requestList" class="access-list"></div><h3>承認済み編集者</h3><div id="editorList" class="access-list"></div></section>
+<section id="adminPanel" class="card" hidden><div class="section-title"><span>🔑</span><strong>編集用URL（管理者のみ）</strong></div><p class="hint">このURLを知っている人はログイン不要で編集できます。閲覧用とは別のURLです。</p><p id="editLinkStatus" class="hint">未発行</p><button id="createEditLinkBtn" class="main-btn" type="button">編集URLを発行</button><button id="rotateEditLinkBtn" class="main-btn auth-secondary" type="button" hidden>編集URLを再発行</button><button id="revokeEditLinkBtn" class="main-btn share-stop" type="button" hidden>編集URLを無効にする</button></section>
 <div id="notice" hidden role="status"></div>
 
 <div id="popupOverlay">
