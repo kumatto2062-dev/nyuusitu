@@ -3,52 +3,83 @@
     ".read": false,
     ".write": false,
     "editorAccessV1": {
-      ".read": "auth != null && root.child('editorAccessV1').child(auth.uid).child('role').val() === 'admin'",
       "$uid": {
         ".read": "auth != null && auth.uid === $uid",
-        ".write": "auth != null && root.child('editorAccessV1').child(auth.uid).child('role').val() === 'admin' && $uid !== auth.uid && (!data.exists() || data.child('role').val() === 'editor') && (!newData.exists() || (newData.child('role').val() === 'editor' && root.child('editorRequestsV1').child($uid).exists() && newData.child('email').val() === root.child('editorRequestsV1').child($uid).child('email').val() && newData.child('name').val() === root.child('editorRequestsV1').child($uid).child('name').val()))",
-        ".validate": "newData.hasChildren(['role','name','email'])",
-        "role": {".validate":"newData.val() === 'editor'"},
-        "name": {".validate":"newData.isString() && newData.val().length > 0 && newData.val().length <= 80"},
-        "email": {".validate":"newData.isString() && newData.val().length > 0 && newData.val().length <= 254"},
-        "$other": {".validate":false}
+        ".write": false
       }
     },
     "editorRequestsV1": {
-      ".read": "auth != null && root.child('editorAccessV1').child(auth.uid).child('role').val() === 'admin'",
+      ".read": false,
+      ".write": false
+    },
+    "editKeysV2": {
+      "$room": {
+        ".read": "auth != null && root.child('editorAccessV1').child(auth.uid).child('role').val() === 'admin'",
+        ".write": "(auth != null && root.child('editorAccessV1').child(auth.uid).child('role').val() === 'admin') && ($room !== 'liveViewV1' && $room !== 'share' && $room !== 'editorAccessV1' && $room !== 'editorRequestsV1' && $room !== 'editKeysV2' && $room !== 'editSessionsV2' && $room !== 'viewOwnerV2') && newData.exists()",
+        ".validate": "newData.hasChild('generation') && (!data.exists() || newData.child('generation').val() > data.child('generation').val())",
+        "generation": {
+          ".read": true,
+          ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() % 1 === 0"
+        },
+        "key": {
+          ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9]{32}$/)"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "editSessionsV2": {
       "$uid": {
-        ".read": "auth != null && auth.uid === $uid",
-        ".write": "auth != null && ((auth.uid === $uid && auth.token.email_verified === true && !root.child('editorAccessV1').child($uid).exists() && (!newData.exists() || newData.child('email').val() === auth.token.email)) || (root.child('editorAccessV1').child(auth.uid).child('role').val() === 'admin' && !newData.exists()))",
-        ".validate": "newData.hasChildren(['name','email','requestedAt'])",
-        "name": {".validate":"newData.isString() && newData.val().length > 0 && newData.val().length <= 80"},
-        "email": {".validate":"newData.isString() && newData.val().length > 0 && newData.val().length <= 254"},
-        "requestedAt": {".validate":"newData.isNumber() && newData.val() >= 0"},
-        "$other": {".validate":false}
+        "$room": {
+          ".read": "auth != null && auth.uid === $uid",
+          ".write": "(auth != null && auth.token.firebase.sign_in_provider === 'anonymous') && auth.uid === $uid && ($room !== 'liveViewV1' && $room !== 'share' && $room !== 'editorAccessV1' && $room !== 'editorRequestsV1' && $room !== 'editKeysV2' && $room !== 'editSessionsV2' && $room !== 'viewOwnerV2') && (!newData.exists() || (newData.isString() && newData.val().matches(/^[a-f0-9]{32}$/) && root.child('editKeysV2').child($room).child('key').exists() && newData.val() === root.child('editKeysV2').child($room).child('key').val()))"
+        }
+      }
+    },
+    "viewOwnerV2": {
+      "$key": {
+        ".write": "$key.matches(/^[a-f0-9]{32}$/) && newData.isString() && (newData.val() !== 'liveViewV1' && newData.val() !== 'share' && newData.val() !== 'editorAccessV1' && newData.val() !== 'editorRequestsV1' && newData.val() !== 'editKeysV2' && newData.val() !== 'editSessionsV2' && newData.val() !== 'viewOwnerV2') && (!data.exists() || data.val() === newData.val()) && ((auth != null && root.child('editorAccessV1').child(auth.uid).child('role').val() === 'admin') || (auth != null && auth.token.firebase.sign_in_provider === 'anonymous' && root.child('editKeysV2').child(newData.val()).child('key').exists() && root.child('editSessionsV2').child(auth.uid).child(newData.val()).val() === root.child('editKeysV2').child(newData.val()).child('key').val())) && root.child(newData.val()).child('viewV2').child('key').val() === $key",
+        ".validate": "newData.isString()"
       }
     },
     "liveViewV1": {
       "$key": {
         ".read": true,
-        ".write": "auth != null && (root.child('editorAccessV1').child(auth.uid).child('role').val() === 'admin' || root.child('editorAccessV1').child(auth.uid).child('role').val() === 'editor') && newData.exists()",
+        ".write": "root.child('viewOwnerV2').child($key).exists() && ((auth != null && root.child('editorAccessV1').child(auth.uid).child('role').val() === 'admin') || (auth != null && auth.token.firebase.sign_in_provider === 'anonymous' && root.child('editKeysV2').child(root.child('viewOwnerV2').child($key).val()).child('key').exists() && root.child('editSessionsV2').child(auth.uid).child(root.child('viewOwnerV2').child($key).val()).val() === root.child('editKeysV2').child(root.child('viewOwnerV2').child($key).val()).child('key').val())) && newData.exists()",
         ".validate": "$key.matches(/^[a-f0-9]{32}$/) && newData.hasChildren(['schema','revision','active','total','goal','updatedAt']) && (!data.exists() || newData.child('revision').val() > data.child('revision').val())",
-        "schema": {".validate":"newData.val() === 1"},
-        "revision": {".validate":"newData.isNumber() && newData.val() >= 0 && newData.val() % 1 === 0"},
-        "active": {".validate":"newData.isBoolean()"},
-        "total": {".validate":"newData.isNumber()"},
-        "goal": {".validate":"newData.isNumber() && newData.val() >= 0"},
-        "updatedAt": {".validate":"newData.isNumber() && newData.val() >= 0"},
-        "$other": {".validate":false}
+        "schema": {
+          ".validate": "newData.val() === 1"
+        },
+        "revision": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() % 1 === 0"
+        },
+        "active": {
+          ".validate": "newData.isBoolean()"
+        },
+        "total": {
+          ".validate": "newData.isNumber()"
+        },
+        "goal": {
+          ".validate": "newData.isNumber() && newData.val() >= 0"
+        },
+        "updatedAt": {
+          ".validate": "newData.isNumber() && newData.val() >= 0"
+        },
+        "$other": {
+          ".validate": false
+        }
       }
     },
     "share": {
       "$key": {
-        ".read": "auth != null && (root.child('editorAccessV1').child(auth.uid).child('role').val() === 'admin' || root.child('editorAccessV1').child(auth.uid).child('role').val() === 'editor')",
+        ".read": "auth != null && root.child('editorAccessV1').child(auth.uid).child('role').val() === 'admin'",
         ".write": false
       }
     },
     "$room": {
-      ".read": "$room !== 'liveViewV1' && $room !== 'share' && $room !== 'editorAccessV1' && $room !== 'editorRequestsV1' && auth != null && (root.child('editorAccessV1').child(auth.uid).child('role').val() === 'admin' || root.child('editorAccessV1').child(auth.uid).child('role').val() === 'editor')",
-      ".write": "$room !== 'liveViewV1' && $room !== 'share' && $room !== 'editorAccessV1' && $room !== 'editorRequestsV1' && auth != null && (root.child('editorAccessV1').child(auth.uid).child('role').val() === 'admin' || root.child('editorAccessV1').child(auth.uid).child('role').val() === 'editor')"
+      ".read": "($room !== 'liveViewV1' && $room !== 'share' && $room !== 'editorAccessV1' && $room !== 'editorRequestsV1' && $room !== 'editKeysV2' && $room !== 'editSessionsV2' && $room !== 'viewOwnerV2') && ((auth != null && root.child('editorAccessV1').child(auth.uid).child('role').val() === 'admin') || (auth != null && auth.token.firebase.sign_in_provider === 'anonymous' && root.child('editKeysV2').child($room).child('key').exists() && root.child('editSessionsV2').child(auth.uid).child($room).val() === root.child('editKeysV2').child($room).child('key').val()))",
+      ".write": "($room !== 'liveViewV1' && $room !== 'share' && $room !== 'editorAccessV1' && $room !== 'editorRequestsV1' && $room !== 'editKeysV2' && $room !== 'editSessionsV2' && $room !== 'viewOwnerV2') && ((auth != null && root.child('editorAccessV1').child(auth.uid).child('role').val() === 'admin') || (auth != null && auth.token.firebase.sign_in_provider === 'anonymous' && root.child('editKeysV2').child($room).child('key').exists() && root.child('editSessionsV2').child(auth.uid).child($room).val() === root.child('editKeysV2').child($room).child('key').val()))"
     }
   }
 }
