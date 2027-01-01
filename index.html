@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
-<title>入室人数管理ツール</title>
+<title>入室人数管理ツール v0.2.0</title>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <style>
 *{box-sizing:border-box}
@@ -144,6 +144,33 @@ textarea{height:130px;resize:vertical;line-height:1.6}
   .order-buttons{grid-column:4;grid-row:2}
   .main-btn{font-size:17px;padding:15px}
 }
+[hidden]{display:none!important}
+#totalBox::before{content:"CURRENT PARTICIPANTS"} #totalBox .remaining{font-size:25px;font-weight:850;color:var(--accent);margin:13px 0 6px}
+#totalBox .remaining[data-achieved="true"]{color:#08754e}
+#totalBox .quick-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:14px}
+#totalBox .quick-actions button{flex:1;min-width:136px;max-width:260px;margin:0;font-size:16px;padding:12px}
+#totalBox .undo-btn{background:#edf0ff;color:#374caa;box-shadow:none}
+#totalBox .reset-btn{margin-top:15px}
+.history-box{margin-bottom:18px;border:1px solid var(--line);background:#fff;border-radius:16px;padding:13px}
+.history-box summary{cursor:pointer;font-weight:750}
+.history-list{list-style:none;padding:0;margin:12px 0 0;max-height:350px;overflow:auto}
+.history-list li{display:flex;gap:10px;align-items:center;padding:9px 2px;border-bottom:1px solid var(--line);font-size:14px}
+.history-list time{color:var(--muted);white-space:nowrap;font-size:12px}
+.history-list .delta{margin-left:auto;font-weight:800;white-space:nowrap}
+.history-list [data-undone="true"]{opacity:.6}
+.share-state{color:var(--muted);margin:9px 0;font-size:13px;line-height:1.5}
+.share-stop{background:#fff;color:#ad333e;border:1px solid #e7aeb4;box-shadow:none}
+#loginPanel .hint{margin:8px 0}
+#viewerPanel{text-align:center;margin-top:18px}
+#viewerPanel .viewer-count{font-size:clamp(46px,13vw,78px);font-weight:900;line-height:1.2;color:var(--accent)}
+#viewerPanel .viewer-goal{font-size:23px;font-weight:700;color:var(--muted)}
+#viewerPanel .viewer-remaining{font-size:30px;font-weight:850;color:var(--accent);margin-top:18px}
+#viewerPanel .viewer-remaining[data-achieved="true"]{color:#08754e}
+#viewerPanel .hint{margin:14px 0 0}
+#sessionBanner{font-size:13px;display:flex;justify-content:space-between;align-items:center;gap:6px;color:var(--muted);margin-bottom:10px}
+#signOutBtn{border:1px solid var(--line);background:white;border-radius:8px;padding:6px 10px;color:var(--text)}
+#notice{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);max-width:calc(100% - 30px);background:#26324a;color:#fff;border-radius:10px;padding:12px 16px;font-weight:700;z-index:1200;text-align:center;overflow-wrap:anywhere}
+.icon-btn:disabled,.order-btn:disabled,.delete:disabled{opacity:.55;cursor:not-allowed}
 </style>
 </head>
 <body>
@@ -151,515 +178,51 @@ textarea{height:130px;resize:vertical;line-height:1.6}
 <h1>入室人数管理ツール</h1>
 <div id="status">接続中…</div>
 
+<div id="loginPanel" class="card" hidden><h2>管理者ログイン</h2><p class="hint">配信者・管理スタッフのアカウントでログインしてください。閲覧用URLはログイン不要です。</p><form id="loginForm"><label for="mail">メールアドレス</label><input type="email" id="mail" autocomplete="username" required><label for="password" style="margin-top:12px">パスワード</label><input type="password" id="password" autocomplete="current-password" required><button class="main-btn" id="loginBtn">ログイン</button></form></div>
+<div id="viewerPanel" class="card" hidden><h2 id="viewerTitle">入室耐久の進捗（閲覧用）</h2><div id="viewerNumbers" hidden><span class="viewer-count" id="viewerTotal">—</span><span class="viewer-goal"> / <span id="viewerGoal">—</span>人</span><div id="viewerRemaining" class="viewer-remaining"></div></div><p id="viewerMessage" class="hint" role="status">接続中…</p><p class="hint">この画面は人数の確認専用です。</p></div>
+<div id="operatorArea" hidden>
+<div id="sessionBanner"><span id="sessionLabel">管理者用</span><button id="signOutBtn" type="button" hidden>ログアウト</button></div>
 <div id="totalBox">
   現在人数：<span id="total">0</span> / <span id="goal">0</span>人
+  <div id="remaining" class="remaining" role="status">目標未設定</div>
+  <div class="quick-actions"><button id="copyNowBtn" class="main-btn" type="button">定期文をコピー</button><button id="undoBtn" class="main-btn undo-btn" type="button">↶ 直前の増減を取り消す</button></div>
   <button id="resetTotalBtn" class="reset-btn" type="button">合計人数をリセット</button>
 </div>
 
 <button id="setGoalBtn" class="main-btn">目標人数を設定する</button>
-
+<details class="history-box" id="historyBox"><summary id="historyTitle">操作履歴（0件）</summary><p class="hint">直近60件の増減・取り消し・リセットを記録。全端末に反映されます。リセット・項目削除より前の操作は取り消せません。</p><ul id="historyList" class="history-list"></ul></details>
 <div class="section-title"><span>👥</span><strong>参加者・項目</strong></div><div id="items"></div>
 
 <div class="card">
   <div class="section-title"><span>➕</span><strong>新しい項目を追加</strong></div>
   <input id="newItemName" placeholder="項目名（例：受付A）">
-  <input id="newItemStep" type="number" min="1" value="1" placeholder="1回の増減人数" style="margin-top:10px">
+  <input id="newItemStep" type="number" min="1" step="1" value="1" placeholder="1回の増減人数" style="margin-top:10px">
   <button id="addBtn" class="main-btn" type="button">項目を追加する</button>
 </div>
-
 <div class="card">
-  <div class="section-title"><span>📝</span><strong>定期文章・共有</strong></div>
-  <div class="hint">
-    ○○○ → 現在人数、△△△ → 目標人数、□□□ → 現在人数/目標人数
-  </div>
-  <textarea id="teikiText" placeholder="例：現在○○○人です！目標△△△人まで頑張ります！"></textarea>
+  <div class="section-title"><span>📝</span><strong>定期文章</strong></div>
+  <div class="hint">○○○ → 現在人数、△△△ → 目標人数、□□□ → 現在人数/目標人数、◇◇◇ → 残り人数</div>
+  <textarea id="teikiText" placeholder="例：現在○○○人！あと◇◇◇人！"></textarea>
   <button id="saveTeikiBtn" class="main-btn">定期文章を保存</button>
-  <button id="showTeikiBtn" class="main-btn">現在状況を出力</button>
-  <button id="shareBtn" class="main-btn">共有URLを作成</button>
+  <button id="showTeikiBtn" class="main-btn">現在状況を出力・確認</button>
 </div>
+<div class="card">
+  <div class="section-title"><span>🔗</span><strong>閲覧用URL</strong></div>
+  <p class="hint">現在人数・目標・残り人数だけをリアルタイムに共有します。項目名・定期文章・操作履歴は共有しません。</p>
+  <p id="shareStatus" class="share-state">未共有</p>
+  <button id="shareBtn" class="main-btn">閲覧用URLを作成</button>
+  <button id="stopShareBtn" class="main-btn share-stop" hidden>共有を停止</button>
+</div>
+</div>
+<div id="notice" hidden role="status"></div>
 
 <div id="popupOverlay">
   <div id="popup"></div>
 </div>
 
 <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
-
-<script>
-"use strict";
-
-const firebaseConfig = {
-  apiKey:"AIzaSyCYr6Z1zM9fz9k0QFROcLghAaBWPlxFXJs",
-  authDomain:"nyuusitu.firebaseapp.com",
-  projectId:"nyuusitu",
-  storageBucket:"nyuusitu.firebasestorage.app",
-  messagingSenderId:"52996193895",
-  appId:"1:52996193895:web:637df16d38513bd77b9ec2",
-  measurementId:"G-JGLQ6MGVMD",
-  databaseURL:"https://nyuusitu-default-rtdb.firebaseio.com/"
-};
-
-const params = new URLSearchParams(location.search);
-const roomId = params.get("room") || "default";
-const shareId = params.get("share");
-const path = key => `${roomId}/${key}`;
-
-let items = [];
-let goal = 0;
-let teikiText = "";
-let db = null;
-let firebaseReady = false;
-
-const $ = id => document.getElementById(id);
-const popupOverlay = $("popupOverlay");
-const popup = $("popup");
-
-function setStatus(text, error=false){
-  $("status").textContent = text;
-  $("status").style.color = error ? "#d33" : "#777";
-}
-
-function openPopup(html){
-  popup.innerHTML = html;
-  popupOverlay.style.display = "flex";
-}
-function closePopup(){
-  popupOverlay.style.display = "none";
-}
-
-popupOverlay.addEventListener("click", e => {
-  if(e.target === popupOverlay) closePopup();
-});
-
-function totalCount(){
-  return items.reduce((sum,item)=>sum + (Number(item.count)||0),0);
-}
-
-function updateTotal(){
-  $("total").textContent = totalCount();
-  $("goal").textContent = goal;
-}
-
-function safeText(value){
-  return String(value ?? "").replace(/[&<>"']/g, c => ({
-    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
-  }[c]));
-}
-
-function makeItemId(){
-  if(window.crypto && typeof crypto.randomUUID === "function"){
-    return crypto.randomUUID();
-  }
-  return `item_${Date.now().toString(36)}_${Math.random().toString(36).slice(2,10)}`;
-}
-
-function normalizeItems(data){
-  if(!data) return [];
-  const list=Array.isArray(data) ? data : Object.values(data);
-  return list.filter(Boolean).map(item=>({
-    id:item.id || makeItemId(),
-    name:String(item.name || "名称未設定"),
-    step:Math.max(1,Number(item.step)||1),
-    count:Number(item.count)||0
-  }));
-}
-
-function showSaveError(err){
-  const code=String(err?.code || "");
-  let message;
-  if(!firebaseReady){
-    message="Firebaseに接続できていません。インターネット接続を確認し、ページを再読み込みしてください。";
-  }else if(/permission|denied/i.test(code + " " + (err?.message || ""))){
-    message="Firebaseへの読み書きが許可されていません。Realtime Databaseのルールと、接続先の設定を確認してください。";
-  }else{
-    message="保存に失敗しました。通信状態を確認して、もう一度お試しください。";
-  }
-  if(code) message+=`\nエラーコード：${code}`;
-  setStatus(message,true);
-  alert(message);
-}
-
-async function updateItemsTransaction(change,statusText="保存しました"){
-  if(!firebaseReady){
-    showSaveError();
-    return false;
-  }
-  try{
-    const result=await db.ref(path("items")).transaction(current=>{
-      const currentItems=normalizeItems(current);
-      return change(currentItems);
-    });
-    if(!result.committed) throw new Error("更新が確定しませんでした。");
-    // 保存確定後の値で描画し、追加結果をすぐ画面に反映する。
-    items=normalizeItems(result.snapshot.val());
-    render();
-    setStatus(statusText);
-    return true;
-  }catch(err){
-    console.error(err);
-    showSaveError(err);
-    return false;
-  }
-}
-
-function changeCount(itemId,direction){
-  setStatus("人数を更新中…");
-  updateItemsTransaction(currentItems=>{
-    const target=currentItems.find(current=>current.id===itemId);
-    if(!target) return currentItems;
-    const step=Math.max(1,Number(target.step)||1);
-    target.count=(Number(target.count)||0)+(direction*step);
-    return currentItems;
-  },"人数を保存しました");
-}
-
-$("resetTotalBtn").addEventListener("click",async()=>{
-  if(!firebaseReady){
-    alert("Firebaseに接続できていないためリセットできません。");
-    return;
-  }
-  if(!confirm("合計人数を0人にリセットしますか？\n各項目のカウントがすべて0になります。\n項目名・増減人数・目標人数・定期文章はそのまま残ります。\n同じ部屋を開いている他の端末にも反映されます。")) return;
-
-  const button=$("resetTotalBtn");
-  button.disabled=true;
-  setStatus("人数をリセット中…");
-  try{
-    await updateItemsTransaction(currentItems=>currentItems.map(item=>({...item,count:0})),
-      "合計人数をリセットしました");
-  }finally{
-    button.disabled=false;
-  }
-});
-
-function render(){
-  updateTotal();
-  const container = $("items");
-  container.innerHTML = "";
-
-  items.forEach((item,index)=>{
-    item.step = Math.max(1, Number(item.step)||1);
-    item.count = Number(item.count)||0;
-
-    const div = document.createElement("div");
-    div.className = "item";
-    div.innerHTML = `
-      <button class="icon-btn minus" type="button">−</button>
-      <div class="item-name">${safeText(item.name)}</div>
-      <div class="item-step-input">
-        <input type="number" min="1" value="${item.step}" aria-label="増減人数">
-      </div>
-      <button class="icon-btn plus" type="button">＋</button>
-      <button class="delete" type="button">削除</button>
-      <div class="order-buttons">
-        <button class="order-btn up" type="button">↑</button>
-        <button class="order-btn down" type="button">↓</button>
-      </div>
-    `;
-
-    div.querySelector(".minus").addEventListener("click",()=>changeCount(item.id,-1));
-
-    div.querySelector(".plus").addEventListener("click",()=>changeCount(item.id,1));
-
-    div.querySelector("input").addEventListener("change",e=>{
-      const value = Number(e.target.value);
-      const nextStep=Math.max(1,value||1);
-      updateItemsTransaction(currentItems=>{
-        const target=currentItems.find(current=>current.id===item.id);
-        if(target) target.step=nextStep;
-        return currentItems;
-      });
-    });
-
-    div.querySelector(".delete").addEventListener("click",()=>{
-      if(!confirm(`「${item.name}」を削除しますか？`)) return;
-      updateItemsTransaction(currentItems=>currentItems.filter(current=>current.id!==item.id));
-    });
-
-    div.querySelector(".up").addEventListener("click",()=>{
-      if(index===0) return;
-      updateItemsTransaction(currentItems=>{
-        const currentIndex=currentItems.findIndex(current=>current.id===item.id);
-        if(currentIndex>0){
-          [currentItems[currentIndex-1],currentItems[currentIndex]]=
-            [currentItems[currentIndex],currentItems[currentIndex-1]];
-        }
-        return currentItems;
-      });
-    });
-
-    div.querySelector(".down").addEventListener("click",()=>{
-      if(index===items.length-1) return;
-      updateItemsTransaction(currentItems=>{
-        const currentIndex=currentItems.findIndex(current=>current.id===item.id);
-        if(currentIndex>=0 && currentIndex<currentItems.length-1){
-          [currentItems[currentIndex+1],currentItems[currentIndex]]=
-            [currentItems[currentIndex],currentItems[currentIndex+1]];
-        }
-        return currentItems;
-      });
-    });
-
-    container.appendChild(div);
-  });
-}
-
-async function setGoal(value){
-  goal = Math.max(0,Number(value)||0);
-  updateTotal();
-  if(!firebaseReady) return;
-  try{
-    await db.ref(path("goal")).set(goal);
-    setStatus("目標人数を保存しました");
-  }catch(err){
-    console.error(err);
-    setStatus("目標人数の保存に失敗しました。FirebaseのDatabaseルールを確認してください。",true);
-  }
-}
-
-$("setGoalBtn").addEventListener("click",()=>{
-  openPopup(`
-    <h2>目標人数を入力</h2>
-    <input id="goalInput" type="number" min="0" value="${goal}" placeholder="例：100">
-    <button id="goalSetBtn" type="button">決定</button>
-    <button id="goalCloseBtn" class="secondary" type="button">閉じる</button>
-  `);
-
-  $("goalSetBtn").addEventListener("click",async()=>{
-    await setGoal($("goalInput").value);
-    closePopup();
-  });
-  $("goalCloseBtn").addEventListener("click",closePopup);
-});
-
-$("addBtn").addEventListener("click",async()=>{
-  const button=$("addBtn");
-  if(button.disabled) return;
-  const name=$("newItemName").value.trim();
-  const rawStep=Number($("newItemStep").value);
-  const step=Math.max(1,rawStep||1);
-
-  if(!name){
-    alert("項目名を入力してください");
-    $("newItemName").focus();
-    return;
-  }
-  if(!Number.isSafeInteger(step)){
-    alert("増減人数は1以上の整数を入力してください。");
-    $("newItemStep").focus();
-    return;
-  }
-
-  // トランザクションの再実行時にも同じIDを使用する。
-  const newItem={id:makeItemId(),name,step,count:0};
-  button.disabled=true;
-  button.textContent="追加中…";
-  setStatus("項目を追加中…");
-  try{
-    const saved=await updateItemsTransaction(currentItems=>{
-      if(!currentItems.some(item=>item.id===newItem.id)) currentItems.push({...newItem});
-      return currentItems;
-    },"項目を追加しました");
-    if(saved){
-      if($("newItemName").value.trim()===name) $("newItemName").value="";
-      if(Number($("newItemStep").value)===rawStep) $("newItemStep").value="1";
-    }
-  }finally{
-    button.disabled=false;
-    button.textContent="項目を追加する";
-  }
-});
-
-$("saveTeikiBtn").addEventListener("click",async()=>{
-  const text=$("teikiText").value.trim();
-  if(!text){
-    alert("定期文章を入力してください");
-    $("teikiText").focus();
-    return;
-  }
-  teikiText=text;
-
-  if(firebaseReady){
-    try{
-      await db.ref(path("teiki")).set(teikiText);
-      setStatus("定期文章を保存しました");
-      alert("定期文章を保存しました");
-    }catch(err){
-      console.error(err);
-      setStatus("定期文章の保存に失敗しました。",true);
-      alert("保存に失敗しました。FirebaseのDatabaseルールを確認してください。");
-    }
-  }else{
-    alert("定期文章を設定しました");
-  }
-});
-
-$("showTeikiBtn").addEventListener("click",()=>{
-  if(!teikiText){
-    alert("定期文章を入力・保存してください");
-    return;
-  }
-
-  const total=totalCount();
-
-  // 定期出力は「定期文章＋現在人数」だけを出力する。
-  // PC/スマホで "\\n" が文字として表示される場合にも備えて、
-  // 改行コードを実際の改行へ変換する。
-  const fullOutput=teikiText
-    .replace(/○○○/g,String(total))
-    .replace(/△△△/g,String(goal))
-    .replace(/□□□/g,`${total}/${goal}`)
-    .replace(/\\\\n/g,"\\n");
-
-  openPopup(`
-    <h2>現在状況</h2>
-    <div id="teikiOutput" class="output-box">${safeText(fullOutput)}</div>
-    <button id="copyTeikiBtn" type="button">コピーする</button>
-    <button id="closeTeikiBtn" class="secondary" type="button">閉じる</button>
-  `);
-
-  $("copyTeikiBtn").addEventListener("click",async()=>{
-    try{
-      await navigator.clipboard.writeText(fullOutput);
-      alert("コピーしました！");
-    }catch(err){
-      // HTTP環境などでclipboard APIが使えない場合の代替
-      const ta=document.createElement("textarea");
-      ta.value=fullOutput;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      ta.remove();
-      alert("コピーしました！");
-    }
-  });
-  $("closeTeikiBtn").addEventListener("click",closePopup);
-});
-
-function randomId(){
-  return Math.random().toString(36).substring(2,10)+Date.now().toString(36);
-}
-
-$("shareBtn").addEventListener("click",async()=>{
-  if(!firebaseReady){
-    alert("Firebaseに接続できていないため共有URLを作成できません。");
-    return;
-  }
-
-  const shareKey=randomId();
-  const data={
-    items:items.map(i=>({id:i.id,name:i.name,step:i.step,count:i.count})),
-    teikiText,
-    goal
-  };
-
-  try{
-    await db.ref(`share/${shareKey}`).set(data);
-    const url=`${location.origin}${location.pathname}?share=${shareKey}`;
-    try{
-      await navigator.clipboard.writeText(url);
-    }catch(e){}
-    openPopup(`
-      <h2>共有URLを作成しました</h2>
-      <div class="output-box">${safeText(url)}</div>
-      <button id="copyUrlBtn" type="button">URLをコピー</button>
-      <button id="closeShareBtn" class="secondary" type="button">閉じる</button>
-    `);
-    $("copyUrlBtn").addEventListener("click",async()=>{
-      try{
-        await navigator.clipboard.writeText(url);
-        alert("URLをコピーしました！");
-      }catch(e){
-        alert(url);
-      }
-    });
-    $("closeShareBtn").addEventListener("click",closePopup);
-  }catch(err){
-    console.error(err);
-    alert("共有URLの作成に失敗しました。FirebaseのDatabaseルールを確認してください。");
-  }
-});
-
-async function loadShared(){
-  if(!shareId || !firebaseReady) return;
-  try{
-    const snapshot=await db.ref(`share/${shareId}`).get();
-    const shared=snapshot.val();
-    if(!shared) return;
-
-    items=normalizeItems(shared.items);
-    teikiText=shared.teikiText || "";
-    goal=Number(shared.goal)||0;
-
-    render();
-    $("teikiText").value=teikiText;
-
-    // 共有データを現在のroomにも反映
-    await db.ref(path("items")).set(items);
-    await db.ref(path("teiki")).set(teikiText);
-    await db.ref(path("goal")).set(goal);
-  }catch(err){
-    console.error(err);
-    setStatus("共有データの読み込みに失敗しました。",true);
-  }
-}
-
-function startFirebase(){
-  try{
-    if(!window.firebase){
-      setStatus("Firebase SDKを読み込めませんでした。",true);
-      render();
-      return;
-    }
-
-    firebase.initializeApp(firebaseConfig);
-    db=firebase.database();
-    firebaseReady=true;
-    setStatus("オンライン接続中");
-
-    db.ref(path("goal")).on("value",snapshot=>{
-      const value=snapshot.val();
-      if(value!==null){
-        goal=Number(value)||0;
-        updateTotal();
-      }
-    },err=>{
-      console.error(err);
-      setStatus("Firebaseの読み込み権限がありません。",true);
-    });
-
-    db.ref(path("items")).on("value",snapshot=>{
-      const data=snapshot.val();
-      items=normalizeItems(data);
-      render();
-
-      // 旧形式（IDなし）の項目は一度だけ新形式へ移行する。
-      const rawList=Array.isArray(data) ? data : (data ? Object.values(data) : []);
-      if(rawList.some(item=>item && !item.id)){
-        db.ref(path("items")).transaction(current=>normalizeItems(current)).catch(console.error);
-      }
-    },err=>{
-      console.error(err);
-      setStatus("項目データの読み込み権限がありません。",true);
-    });
-
-    db.ref(path("teiki")).on("value",snapshot=>{
-      teikiText=snapshot.val() || "";
-      $("teikiText").value=teikiText;
-    },err=>{
-      console.error(err);
-    });
-
-    loadShared();
-  }catch(err){
-    console.error(err);
-    firebaseReady=false;
-    setStatus("Firebase接続エラー。ページを再読み込みしてください。",true);
-    render();
-  }
-}
-
-render();
-startFirebase();
-</script>
-</body>
-</html>
+<script src="counter-core.js"></script>
+<script src="counter-app.js"></script>
+</body></html>
