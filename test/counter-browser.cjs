@@ -1,0 +1,63 @@
+const fs=require('node:fs'),http=require('node:http'),assert=require('node:assert/strict'),{chromium}=require('playwright');
+const root={default:{items:[{id:"a",name:"初見さん",step:2,count:4},{id:"b",name:"リスナー",step:1,count:1}],goal:10,teiki:"○○○ / △△△、あと◇◇◇人",otherData:"keep"},share:{oldshare1234:{items:[{id:"old",name:"旧データ",step:1,count:99}],goal:100,teiki:"旧"}}};
+const writes=[];let reads=[];
+const get=path=>path.split("/").reduce((r,k)=>r?.[k],root)??null;
+function set(path,v){const keys=path.split("/"),last=keys.pop();let p=keys.reduce((r,k)=>r[k]??=(typeof r[k]==="object"?r[k]:{}),root);p[last]=v;}
+const html=fs.readFileSync("index.html","utf8").replace(/<script src="https:\/\/www.gstatic.com\/firebasejs\/[^"]+"><\/script>/g,"").replace('<script src="counter-core.js"></script>','<script src="fixture.js"></script><script src="counter-core.js"></script>');
+const fixture=`
+(()=>{
+const snap=v=>({val:()=>v,exists:()=>v!==null});
+let user=null,authCb=null;const auth={onAuthStateChanged(cb){authCb=cb;cb(user)},async signInWithEmailAndPassword(email,password){user={uid:"test-editor",email};authCb(user)},async signOut(){user=null;authCb(null)}};
+const observers=new Map();
+async function get(path){if(path===".info/connected")return true;return (await (await fetch("/fixture-db?p="+encodeURIComponent(path))).json()).value;}
+const db={ref(path){return {on(event,cb,err){let old;const tick=async()=>{try{const value=await get(path),s=JSON.stringify(value);if(s!==old){old=s;cb(snap(value))}}catch(e){err?.(e)}};const timer=setInterval(tick,100);observers.set(cb,timer);tick()},
+ off(event,cb){clearInterval(observers.get(cb));observers.delete(cb)},
+ async once(){return snap(await get(path))},
+ async transaction(fn){for(let i=0;i<80;i++){const before=await get(path),after=fn(before);if(after===undefined)return {committed:false,snapshot:snap(before)};
+ const res=await fetch("/fixture-db?p="+encodeURIComponent(path),{method:"POST",body:JSON.stringify({before,after,authenticated:!!user})});
+ if(res.status===409)continue;if(!res.ok)throw Error("permission_denied");return {committed:true,snapshot:snap(after)};}throw Error("too many conflicts")}
+}}};
+window.firebase={initializeApp(){},database:()=>db,auth:()=>auth};
+Object.defineProperty(navigator,"clipboard",{value:{writeText:async value=>{window.copiedText=value}}});
+})();
+`;
+const server=http.createServer(async(req,res)=>{
+ const u=new URL(req.url,"http://localhost");if(u.pathname==="/fixture-db"){
+ let path=u.searchParams.get("p");res.setHeader("content-type","application/json");
+ if(req.method==="POST"){let raw="";for await(const chunk of req)raw+=chunk;const {before,after,authenticated}=JSON.parse(raw);if(!authenticated){res.statusCode=403;res.end("{}");return}
+ if(JSON.stringify(get(path))!==JSON.stringify(before)){res.statusCode=409;res.end("{}");return}set(path,after);writes.push(path);res.end("{}");return;}
+ reads.push(path);res.end(JSON.stringify({value:get(path)}));return;}
+ if(u.pathname==="/"){res.setHeader("content-type","text/html");res.end(html);return}
+ if(u.pathname==="/fixture.js"){res.setHeader("content-type","text/javascript");res.end(fixture);return}
+ if(["/counter-app.js","/counter-core.js"].includes(u.pathname)){res.setHeader("content-type","text/javascript");res.end(fs.readFileSync("."+u.pathname));return}
+ res.statusCode=404;res.end();
+});
+(async()=>{await new Promise(r=>server.listen(0,"127.0.0.1",r));const url="http://127.0.0.1:"+server.address().port,c=(await import(process.env.CHROMIUM_PACKAGE||'@sparticuz/chromium')).default;const br=await chromium.launch({executablePath:await c.executablePath(),headless:true,args:c.args});
+const errors=[];try{
+ async function mkPage(){let context=await br.newContext({viewport:{width:390,height:844}}),p=await context.newPage();p.on("pageerror",e=>{errors.push(e.message);console.log("PAGEERROR",e.message)});p.on("dialog",d=>d.accept());await p.route("**/*",r=>r.request().url().startsWith(url)?r.continue():r.abort());return p;}
+ async function login(p){await p.goto(url);await p.locator("#loginPanel").waitFor({state:"visible"});await p.locator("#mail").fill("demo@example.test");await p.locator("#password").fill("dummy");await p.locator("#loginBtn").click();await p.locator(".plus").first().waitFor();await p.waitForFunction(()=>document.querySelector("#total").textContent==="5");}
+ const p=await mkPage();await login(p);assert.match(await p.locator("#remaining").innerText(),/あと 5 人/);
+ if(process.env.PREVIEW_DIR)await p.screenshot({path:process.env.PREVIEW_DIR+"/operator.png",fullPage:true});
+ const q=await mkPage();await login(q);
+ // Rapid taps and concurrent editor updates use room transactions; no lost increments.
+ await Promise.all([p.evaluate(()=>{let b=document.querySelector(".plus");b.click();b.click();b.click()}),q.locator(".plus").last().click()]);
+ await p.waitForFunction(()=>document.querySelector("#total").textContent==="12");await q.waitForFunction(()=>document.querySelector("#total").textContent==="12");
+ assert.equal(root.default.historyV2.length,4);
+ // Undo the exact last transaction once, on both screens.
+ const last=root.default.historyV2.at(-1),target=12-last.delta;
+ await p.locator("#undoBtn").click();await p.waitForFunction(n=>document.querySelector("#total").textContent===String(n),target);await q.waitForFunction(n=>document.querySelector("#total").textContent===String(n),target);
+ assert.equal(root.default.historyV2.at(-1).kind,"undo");
+ await p.locator("#teikiText").fill("現○○○人・残◇◇◇人・□□□");await p.locator("#saveTeikiBtn").click();await p.waitForFunction(()=>document.querySelector("#notice").textContent.includes("保存しました"));
+ await p.locator("#showTeikiBtn").click();assert.match(await p.locator("#popup .output-box").innerText(),new RegExp("現"+target+"人"));await p.getByRole("button",{name:"閉じる",exact:true}).click();
+ await p.locator("#copyNowBtn").click();await p.waitForFunction(()=>document.querySelector("#notice").textContent.includes("コピー"));
+ await p.locator("#shareBtn").click();await p.locator("#popup .output-box").waitFor();let link=await p.locator("#popup .output-box").innerText();assert.match(link,/\?view=[0-9a-f]{32}$/);await p.getByRole("button",{name:"閉じる",exact:true}).click();
+ const v=await mkPage();let w=writes.length;await v.goto(link);await v.locator("#viewerNumbers").waitFor({state:"visible"});assert.equal(await v.locator("#viewerTotal").innerText(),String(target));assert(!(await v.locator("#operatorArea").isVisible()));assert(!(await v.locator("#loginPanel").isVisible()));assert.equal(writes.length,w);
+ const key=new URL(link).searchParams.get("view");assert.deepEqual(Object.keys(root.liveViewV1[key]).sort(),["active","goal","revision","schema","total","updatedAt"]);assert(!JSON.stringify(root.liveViewV1[key]).includes("初見"));
+ if(process.env.PREVIEW_DIR)await v.screenshot({path:process.env.PREVIEW_DIR+"/viewer.png"});
+ await q.locator(".plus").last().click();await v.waitForFunction(n=>document.querySelector("#viewerTotal").textContent===String(n),target+1);
+ await p.locator("#stopShareBtn").click();await v.waitForFunction(()=>document.querySelector("#viewerMessage").textContent.includes("共有は終了"));
+ const old=await mkPage(),before=JSON.stringify(root.default),writeBefore=writes.length;await old.goto(url+"?share=oldshare1234");await old.waitForFunction(()=>document.querySelector("#viewerTotal").textContent==="99");assert.equal(JSON.stringify(root.default),before);assert.equal(writes.length,writeBefore);
+ await p.locator("#resetTotalBtn").click();await q.waitForFunction(()=>document.querySelector("#total").textContent==="0");assert.equal(root.default.goal,10);assert.equal(root.default.items.length,2);assert.equal(root.default.otherData,"keep");assert(await p.locator("#undoBtn").isDisabled());
+ for(const width of [320,390,768,1280]){await p.setViewportSize({width,height:844});assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"overflow "+width)}
+ assert.deepEqual(errors,[]);console.log("PASS: operator login, rapid/multi-device counts, undo, templates and copy, live viewer updates, stop, legacy URL no writes, reset safety, 320–1280px", {writes:writes.length});
+ }finally{await br.close();server.close()}})().catch(e=>{console.error(e);server.close();process.exit(1)});
