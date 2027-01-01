@@ -2,10 +2,34 @@
   "rules": {
     ".read": false,
     ".write": false,
+    "editorAccessV1": {
+      ".read": "auth != null && root.child('editorAccessV1').child(auth.uid).child('role').val() === 'admin'",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && root.child('editorAccessV1').child(auth.uid).child('role').val() === 'admin' && $uid !== auth.uid && (!data.exists() || data.child('role').val() === 'editor') && (!newData.exists() || (newData.child('role').val() === 'editor' && root.child('editorRequestsV1').child($uid).exists() && newData.child('email').val() === root.child('editorRequestsV1').child($uid).child('email').val() && newData.child('name').val() === root.child('editorRequestsV1').child($uid).child('name').val()))",
+        ".validate": "newData.hasChildren(['role','name','email'])",
+        "role": {".validate":"newData.val() === 'editor'"},
+        "name": {".validate":"newData.isString() && newData.val().length > 0 && newData.val().length <= 80"},
+        "email": {".validate":"newData.isString() && newData.val().length > 0 && newData.val().length <= 254"},
+        "$other": {".validate":false}
+      }
+    },
+    "editorRequestsV1": {
+      ".read": "auth != null && root.child('editorAccessV1').child(auth.uid).child('role').val() === 'admin'",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && ((auth.uid === $uid && auth.token.email_verified === true && !root.child('editorAccessV1').child($uid).exists() && (!newData.exists() || newData.child('email').val() === auth.token.email)) || (root.child('editorAccessV1').child(auth.uid).child('role').val() === 'admin' && !newData.exists()))",
+        ".validate": "newData.hasChildren(['name','email','requestedAt'])",
+        "name": {".validate":"newData.isString() && newData.val().length > 0 && newData.val().length <= 80"},
+        "email": {".validate":"newData.isString() && newData.val().length > 0 && newData.val().length <= 254"},
+        "requestedAt": {".validate":"newData.isNumber() && newData.val() >= 0"},
+        "$other": {".validate":false}
+      }
+    },
     "liveViewV1": {
       "$key": {
         ".read": true,
-        ".write": "auth != null && auth.uid === 'REPLACE_WITH_VERIFIED_EDITOR_UID' && newData.exists()",
+        ".write": "auth != null && (root.child('editorAccessV1').child(auth.uid).child('role').val() === 'admin' || root.child('editorAccessV1').child(auth.uid).child('role').val() === 'editor') && newData.exists()",
         ".validate": "$key.matches(/^[a-f0-9]{32}$/) && newData.hasChildren(['schema','revision','active','total','goal','updatedAt']) && (!data.exists() || newData.child('revision').val() > data.child('revision').val())",
         "schema": {".validate":"newData.val() === 1"},
         "revision": {".validate":"newData.isNumber() && newData.val() >= 0 && newData.val() % 1 === 0"},
@@ -18,13 +42,13 @@
     },
     "share": {
       "$key": {
-        ".read": "auth != null && auth.uid === 'REPLACE_WITH_VERIFIED_EDITOR_UID'",
+        ".read": "auth != null && (root.child('editorAccessV1').child(auth.uid).child('role').val() === 'admin' || root.child('editorAccessV1').child(auth.uid).child('role').val() === 'editor')",
         ".write": false
       }
     },
     "$room": {
-      ".read": "$room !== 'liveViewV1' && $room !== 'share' && $room !== 'editorAccessV1' && auth != null && auth.uid === 'REPLACE_WITH_VERIFIED_EDITOR_UID'",
-      ".write": "$room !== 'liveViewV1' && $room !== 'share' && $room !== 'editorAccessV1' && auth != null && auth.uid === 'REPLACE_WITH_VERIFIED_EDITOR_UID'"
+      ".read": "$room !== 'liveViewV1' && $room !== 'share' && $room !== 'editorAccessV1' && $room !== 'editorRequestsV1' && auth != null && (root.child('editorAccessV1').child(auth.uid).child('role').val() === 'admin' || root.child('editorAccessV1').child(auth.uid).child('role').val() === 'editor')",
+      ".write": "$room !== 'liveViewV1' && $room !== 'share' && $room !== 'editorAccessV1' && $room !== 'editorRequestsV1' && auth != null && (root.child('editorAccessV1').child(auth.uid).child('role').val() === 'admin' || root.child('editorAccessV1').child(auth.uid).child('role').val() === 'editor')"
     }
   }
 }
