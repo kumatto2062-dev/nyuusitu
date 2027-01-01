@@ -1,18 +1,21 @@
 const fs=require('node:fs'),http=require('node:http'),assert=require('node:assert/strict'),{chromium}=require('playwright');
-const root={default:{items:[{id:"a",name:"初見さん",step:2,count:4},{id:"b",name:"リスナー",step:1,count:1}],goal:10,teiki:"○○○ / △△△、あと◇◇◇人",otherData:"keep"},share:{oldshare1234:{items:[{id:"old",name:"旧データ",step:1,count:99}],goal:100,teiki:"旧"}}};
+const root={default:{items:[{id:"a",name:"初見さん",step:2,count:4},{id:"b",name:"リスナー",step:1,count:1}],goal:10,teiki:"○○○ / △△△、あと◇◇◇人",otherData:"keep"},editorAccessV1:{admin:{role:"admin",name:"管理者",email:"admin@example.test"},editor:{role:"editor",name:"スタッフ",email:"editor@example.test"}},editorRequestsV1:{},share:{oldshare1234:{items:[{id:"old",name:"旧データ",step:1,count:99}],goal:100,teiki:"旧"}}};
 const writes=[];let reads=[];
 const get=path=>path.split("/").reduce((r,k)=>r?.[k],root)??null;
-function set(path,v){const keys=path.split("/"),last=keys.pop();let p=keys.reduce((r,k)=>r[k]??=(typeof r[k]==="object"?r[k]:{}),root);p[last]=v;}
+function set(path,v){const keys=path.split("/"),last=keys.pop();let p=keys.reduce((r,k)=>r[k]??={},root);if(v===null)delete p[last];else p[last]=v;}
 const html=fs.readFileSync("index.html","utf8").replace(/<script src="https:\/\/www.gstatic.com\/firebasejs\/[^"]+"><\/script>/g,"").replace('<script src="counter-core.js"></script>','<script src="fixture.js"></script><script src="counter-core.js"></script>');
 const fixture=`
 (()=>{
 const snap=v=>({val:()=>v,exists:()=>v!==null});
-let user=null,authCb=null;const auth={onAuthStateChanged(cb){authCb=cb;cb(user)},async signInWithEmailAndPassword(email,password){user={uid:"test-editor",email};authCb(user)},async signOut(){user=null;authCb(null)}};
+let user=null,authCb=null;const auth={onAuthStateChanged(cb){authCb=cb;cb(user)},async signInWithEmailAndPassword(email,password){user={uid:email.split("@")[0],email,emailVerified:true,async reload(){},async getIdToken(){return "fixture"},async sendEmailVerification(){}};authCb(user)},async signOut(){user=null;authCb(null)}};
 const observers=new Map();
-async function get(path){if(path===".info/connected")return true;return (await (await fetch("/fixture-db?p="+encodeURIComponent(path))).json()).value;}
-const db={ref(path){return {on(event,cb,err){let old;const tick=async()=>{try{const value=await get(path),s=JSON.stringify(value);if(s!==old){old=s;cb(snap(value))}}catch(e){err?.(e)}};const timer=setInterval(tick,100);observers.set(cb,timer);tick()},
+async function get(path){if(path===".info/connected")return true;return (await (await fetch("/fixture-db?p="+encodeURIComponent(path)+"&uid="+(user?.uid||"guest"))).json()).value;}
+const db={ref(path=""){return {on(event,cb,err){let old;const tick=async()=>{try{const value=await get(path),s=JSON.stringify(value);if(s!==old){old=s;cb(snap(value))}}catch(e){err?.(e)}};const timer=setInterval(tick,100);observers.set(cb,timer);tick()},
  off(event,cb){clearInterval(observers.get(cb));observers.delete(cb)},
  async once(){return snap(await get(path))},
+ async set(value){const ret=await fetch("/fixture-db?p="+encodeURIComponent(path),{method:"POST",body:JSON.stringify({kind:"set",value,authenticated:!!user,uid:user?.uid})});if(!ret.ok)throw Error("permission_denied")},
+ async remove(){return this.set(null)},
+ async update(values){const ret=await fetch("/fixture-db?p="+encodeURIComponent(path),{method:"POST",body:JSON.stringify({kind:"update",values,authenticated:!!user,uid:user?.uid})});if(!ret.ok)throw Error("permission_denied")},
  async transaction(fn){for(let i=0;i<80;i++){const before=await get(path),after=fn(before);if(after===undefined)return {committed:false,snapshot:snap(before)};
  const res=await fetch("/fixture-db?p="+encodeURIComponent(path),{method:"POST",body:JSON.stringify({before,after,authenticated:!!user})});
  if(res.status===409)continue;if(!res.ok)throw Error("permission_denied");return {committed:true,snapshot:snap(after)};}throw Error("too many conflicts")}
@@ -24,9 +27,10 @@ Object.defineProperty(navigator,"clipboard",{value:{writeText:async value=>{wind
 const server=http.createServer(async(req,res)=>{
  const u=new URL(req.url,"http://localhost");if(u.pathname==="/fixture-db"){
  let path=u.searchParams.get("p");res.setHeader("content-type","application/json");
- if(req.method==="POST"){let raw="";for await(const chunk of req)raw+=chunk;const {before,after,authenticated}=JSON.parse(raw);if(!authenticated){res.statusCode=403;res.end("{}");return}
+ if(req.method==="POST"){let raw="";for await(const chunk of req)raw+=chunk;const {before,after,authenticated,kind,value,values}=JSON.parse(raw);if(!authenticated){res.statusCode=403;res.end("{}");return}
+ if(kind==="set"){set(path,value);writes.push(path);res.end("{}");return}if(kind==="update"){for(const [k,v] of Object.entries(values))set(k,v);writes.push("update");res.end("{}");return}
  if(JSON.stringify(get(path))!==JSON.stringify(before)){res.statusCode=409;res.end("{}");return}set(path,after);writes.push(path);res.end("{}");return;}
- reads.push(path);res.end(JSON.stringify({value:get(path)}));return;}
+ reads.push({path,uid:u.searchParams.get("uid")});res.end(JSON.stringify({value:get(path)}));return;}
  if(u.pathname==="/"){res.setHeader("content-type","text/html");res.end(html);return}
  if(u.pathname==="/fixture.js"){res.setHeader("content-type","text/javascript");res.end(fixture);return}
  if(["/counter-app.js","/counter-core.js"].includes(u.pathname)){res.setHeader("content-type","text/javascript");res.end(fs.readFileSync("."+u.pathname));return}
@@ -35,10 +39,10 @@ const server=http.createServer(async(req,res)=>{
 (async()=>{await new Promise(r=>server.listen(0,"127.0.0.1",r));const url="http://127.0.0.1:"+server.address().port,c=(await import(process.env.CHROMIUM_PACKAGE||'@sparticuz/chromium')).default;const br=await chromium.launch({executablePath:await c.executablePath(),headless:true,args:c.args});
 const errors=[];try{
  async function mkPage(){let context=await br.newContext({viewport:{width:390,height:844}}),p=await context.newPage();p.on("pageerror",e=>{errors.push(e.message);console.log("PAGEERROR",e.message)});p.on("dialog",d=>d.accept());await p.route("**/*",r=>r.request().url().startsWith(url)?r.continue():r.abort());return p;}
- async function login(p){await p.goto(url);await p.locator("#loginPanel").waitFor({state:"visible"});await p.locator("#mail").fill("demo@example.test");await p.locator("#password").fill("dummy");await p.locator("#loginBtn").click();await p.locator(".plus").first().waitFor();await p.waitForFunction(()=>document.querySelector("#total").textContent==="5");}
+ async function login(p,email="admin@example.test"){await p.goto(url);await p.locator("#loginPanel").waitFor({state:"visible"});await p.locator("#mail").fill(email);await p.locator("#password").fill("dummy");await p.locator("#loginBtn").click();await p.locator(".plus").first().waitFor();await p.waitForFunction(()=>document.querySelector("#total").textContent==="5");}
  const p=await mkPage();await login(p);assert.match(await p.locator("#remaining").innerText(),/あと 5 人/);
  if(process.env.PREVIEW_DIR)await p.screenshot({path:process.env.PREVIEW_DIR+"/operator.png",fullPage:true});
- const q=await mkPage();await login(q);
+ const q=await mkPage();await login(q,"editor@example.test");assert(!(await q.locator("#adminPanel").isVisible()));
  // Rapid taps and concurrent editor updates use room transactions; no lost increments.
  await Promise.all([p.evaluate(()=>{let b=document.querySelector(".plus");b.click();b.click();b.click()}),q.locator(".plus").last().click()]);
  await p.waitForFunction(()=>document.querySelector("#total").textContent==="12");await q.waitForFunction(()=>document.querySelector("#total").textContent==="12");
@@ -58,6 +62,16 @@ const errors=[];try{
  await p.locator("#stopShareBtn").click();await v.waitForFunction(()=>document.querySelector("#viewerMessage").textContent.includes("共有は終了"));
  const old=await mkPage(),before=JSON.stringify(root.default),writeBefore=writes.length;await old.goto(url+"?share=oldshare1234");await old.waitForFunction(()=>document.querySelector("#viewerTotal").textContent==="99");assert.equal(JSON.stringify(root.default),before);assert.equal(writes.length,writeBefore);
  await p.locator("#resetTotalBtn").click();await q.waitForFunction(()=>document.querySelector("#total").textContent==="0");assert.equal(root.default.goal,10);assert.equal(root.default.items.length,2);assert.equal(root.default.otherData,"keep");assert(await p.locator("#undoBtn").isDisabled());
+ // A registered, verified but unapproved account cannot open the room.
+ const n=await mkPage();await n.goto(url);await n.locator("#mail").fill("new@example.test");await n.locator("#password").fill("dummy");await n.locator("#loginBtn").click();
+ await n.locator("#accessRequestForm").waitFor({state:"visible"});
+ assert(!(await n.locator("#operatorArea").isVisible()));assert(!reads.some(r=>r.uid==="new"&&r.path==="default"));
+ await n.locator("#requestName").fill("新しいスタッフ");await n.locator("#requestAccessBtn").click();await p.locator("#requestList .access-person").filter({hasText:"新しいスタッフ"}).waitFor();
+ await p.locator("#requestList .access-person").filter({hasText:"新しいスタッフ"}).getByRole("button",{name:"承認",exact:true}).click();
+ await n.locator(".plus").first().waitFor();await n.waitForFunction(()=>document.querySelector("#total").textContent==="0");
+ await n.locator(".plus").first().click();await p.waitForFunction(()=>document.querySelector("#total").textContent==="2");
+ await p.locator("#editorList .access-person").filter({hasText:"新しいスタッフ"}).getByRole("button",{name:"権限を解除"}).click();
+ await n.locator("#accessPanel").waitFor({state:"visible"});assert(!(await n.locator("#operatorArea").isVisible()));assert.equal(root.editorAccessV1.new,undefined);
  for(const width of [320,390,768,1280]){await p.setViewportSize({width,height:844});assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"overflow "+width)}
- assert.deepEqual(errors,[]);console.log("PASS: operator login, rapid/multi-device counts, undo, templates and copy, live viewer updates, stop, legacy URL no writes, reset safety, 320–1280px", {writes:writes.length});
+ assert.deepEqual(errors,[]);console.log("PASS: individual login & approval/revoke, rapid/multi-device counts, undo, templates and copy, live viewer updates, stop, legacy URL no writes, reset safety, 320–1280px", {writes:writes.length});
  }finally{await br.close();server.close()}})().catch(e=>{console.error(e);server.close();process.exit(1)});
