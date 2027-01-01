@@ -10,6 +10,7 @@ const firebaseConfig={
 
 const params=new URLSearchParams(location.search),roomId=params.get("room")||"default",viewId=params.get("view"),legacyId=params.get("share");
 const viewerMode=params.has("view")||params.has("share");
+const fragment=new URLSearchParams(location.hash.slice(1)),editKey=fragment.get("edit"),linkMode=fragment.has("edit");
 let db=null,auth=null,currentUser=null,connected=false,loaded=false,room=C.normalize(null),queue=Promise.resolve(),pending=0;
 let roomRef=null,roomHandler=null,teikiDirty=false,noticeTimer=0,viewWrite=Promise.resolve(),publishError="",authEpoch=0,currentViewer=null;
 const publishing=new Map();
@@ -68,7 +69,7 @@ function render(){
  updateControls();
 }
 function accept(raw){
- const incoming=C.normalize(raw);if(loaded&&incoming.revisionV2<room.revisionV2)return;room=incoming;loaded=true;render();if(pending===0)status(connected?"オンライン・同期済み":"オフライン");
+ if(!isEditor())return;const incoming=C.normalize(raw);if(loaded&&incoming.revisionV2<room.revisionV2)return;room=incoming;loaded=true;render();if(pending===0)status(connected?"オンライン・同期済み":"オフライン");
  if(room.viewV2&&connected)void schedulePublish(room);
 }
 function schedulePublish(state){
@@ -79,6 +80,8 @@ function schedulePublish(state){
  const run=async()=>{
   if(epoch!==authEpoch||!connected)return false;
   try{
+   await db.ref("viewOwnerV2/"+key).set(roomId);
+   if(epoch!==authEpoch)return false;
    const r=await db.ref(C.VIEW_PATH+"/"+key).transaction(old=>C.updateSummary(old,snapshot),undefined,false);
    const actual=r.snapshot.val();
    if(!C.validSummary(actual)||actual.revision<snapshot.revision)throw Error("公開側の同期を確認できませんでした。");
@@ -138,15 +141,15 @@ $("shareBtn").onclick=async()=>{
 };
 $("stopShareBtn").onclick=async()=>{const key=room.viewV2?.key;if(!key||!confirm("閲覧用の共有を停止しますか？"))return;
  if(await mutate({type:"shareStop",key})){if(await schedulePublish(room))toast("共有を停止しました。");else toast("停止の反映に失敗しました。再接続後に再試行してください。")}};
-function stopEditor(){authEpoch++;if(roomRef&&roomHandler)roomRef.off("value",roomHandler);roomRef=roomHandler=null;loaded=false;room=C.normalize(null);teikiDirty=false;$("operatorArea").hidden=true}
+function stopEditor(){authEpoch++;if(roomRef&&roomHandler)roomRef.off("value",roomHandler);roomRef=roomHandler=null;loaded=false;room=C.normalize(null);teikiDirty=false;popupClose();popup.replaceChildren();$("items").replaceChildren();$("historyList").replaceChildren();$("teikiText").value="";$("operatorArea").hidden=true}
 function startEditor(){
  if(!isEditor())return;
  if(!C.roomValid(roomId)){status("部屋URLが正しくありません。",true);return}
  if(roomRef)return;
  $("loginPanel").hidden=true;$("operatorArea").hidden=false;
- $("signOutBtn").hidden=!currentUser;$("sessionLabel").textContent=(accessRole==="admin"?"管理者：":"編集者：")+(accessRecord?.name||"");
+ $("signOutBtn").hidden=linkMode||!currentUser;$("sessionLabel").textContent=accessRole==="admin"?"管理者（URL管理）":"共有URLで編集中";
  roomRef=db.ref(roomId);roomHandler=snap=>accept(snap.val());
- roomRef.on("value",roomHandler,err=>{console.error(err);loaded=false;status("データの読み取り権限がありません。管理者アカウントを確認してください。",true);updateControls()});
+ roomRef.on("value",roomHandler,err=>{console.error(err);loaded=false;status("データの読み取り権限がありません。編集用URLまたは管理者アカウントを確認してください。",true);updateControls()});
  render();
 }
 function showViewer(p,active,message){
@@ -180,97 +183,92 @@ function readViewer(){
 }
 function init(){
  try{
-  firebase.initializeApp(firebaseConfig);db=firebase.database();
+  const app=linkMode&&!viewerMode?firebase.initializeApp(firebaseConfig,"link-editor"):firebase.initializeApp(firebaseConfig);db=app.database();
   db.ref(".info/connected").on("value",snap=>{connected=snap.val()===true;status(connected?"オンライン接続中":"オフライン・再接続待ち");if(!viewerMode){updateControls();if(connected&&loaded&&room.viewV2)void schedulePublish(room)}else renderLiveViewer()});
   if(viewerMode){readViewer();return}
-  auth=firebase.auth();
+  auth=app.auth();
+  if(!C.roomValid(roomId)||(linkMode&&!C.keyValid(editKey))){linkError("編集用URLが正しくありません。");return;}
   auth.onAuthStateChanged(onAuth);
  }catch(e){console.error(e);status("Firebaseの接続に失敗しました。再読み込みしてください。",true)}
 }
 $("loginForm").onsubmit=async e=>{e.preventDefault();if(!auth)return;$("loginBtn").disabled=true;try{await auth.signInWithEmailAndPassword($("mail").value.trim(),$("password").value)}catch(err){toast("ログインできません。メールアドレスとパスワードを確認してください。")}finally{$("password").value="";$("loginBtn").disabled=false}};
 $("signOutBtn").onclick=async()=>{if(pending>0){toast("保存の完了を待ってください。");return}try{await auth.signOut()}catch{toast("ログアウトに失敗しました。")}};
-let accessRole="",accessRecord=null,accessGeneration=0,accessRef=null,accessHandler=null,mineRef=null,mineHandler=null;
-let reqRef=null,reqHandler=null,edRef=null,edHandler=null,requests={},editors={};
-const isEditor=()=>accessRole==="admin"||accessRole==="editor";
-function clearMine(){if(mineRef&&mineHandler)mineRef.off("value",mineHandler);mineRef=mineHandler=null}
-function clearAdmin(){if(reqRef&&reqHandler)reqRef.off("value",reqHandler);if(edRef&&edHandler)edRef.off("value",edHandler);reqRef=reqHandler=edRef=edHandler=null;requests={};editors={};$("adminPanel").hidden=true}
-function clearAccess(){if(accessRef&&accessHandler)accessRef.off("value",accessHandler);accessRef=accessHandler=null;clearMine();clearAdmin()}
-function showWaiting(){
- $("loginPanel").hidden=true;$("operatorArea").hidden=true;$("accessPanel").hidden=false;
- $("accessEmail").textContent=currentUser?.email||"";
- const verified=!!currentUser?.emailVerified;
- $("verifyActions").hidden=verified;$("accessRequestForm").hidden=!verified;
- $("accessStatus").textContent=verified?"編集権限の承認待ちです。名前を入力して申請してください。":"まずメール認証を行ってください。";
- if(verified&&!mineRef){
-   mineRef=db.ref("editorRequestsV1/"+currentUser.uid);
-   mineHandler=snap=>{const value=snap.val();if(!isEditor()&&currentUser){$("accessRequestForm").hidden=!!value;$("accessStatus").textContent=value?"「"+value.name+"」として承認を申請済みです。管理者の承認をお待ちください。":"編集権限がないため、名前を入力して申請してください。"}};
-   mineRef.on("value",mineHandler,()=>{$("accessStatus").textContent="申請状況を読み取れません。接続・権限を確認してください。"});
- }
+let accessRole="",accessGeneration=0,accessRef=null,accessHandler=null,linkRef=null,linkHandler=null,linkRecord=null;
+const isEditor=()=>accessRole==="admin"||accessRole==="link";
+function clearAccess(){
+ if(accessRef&&accessHandler)accessRef.off("value",accessHandler);
+ if(linkRef&&linkHandler)linkRef.off("value",linkHandler);
+ accessRef=accessHandler=linkRef=linkHandler=null;linkRecord=null;$("adminPanel").hidden=true;
 }
-function makePerson(name,email,actions){
- const card=el("div","","access-person");card.append(el("strong",name||"名称未設定"),el("small",email||""));
- if(actions.length){const row=el("div","","person-actions");for(const [label,fn,cls] of actions){let b=el("button",label,cls||"");b.type="button";b.onclick=async()=>{b.disabled=true;try{await fn()}finally{b.disabled=false}};row.append(b)}card.append(row)}return card;
+function linkError(message){
+ accessRole="";stopEditor();$("loginPanel").hidden=true;$("accessPanel").hidden=false;$("accessStatus").textContent=message;
+ $("switchAccountBtn").hidden=linkMode;status(message,true);
 }
-function renderAdmin(){
- if(accessRole!=="admin")return;
- const r=$("requestList"),e=$("editorList");r.replaceChildren();e.replaceChildren();
- for(const [uid,x] of Object.entries(requests)){
-  if(!x||typeof x.name!=="string"||typeof x.email!=="string")continue;
-  r.append(makePerson(x.name,x.email,[
-    ["承認",async()=>{if(!confirm(x.name+"（"+x.email+"）に編集権限を付与しますか？"))return;
-      try{await db.ref().update({["editorAccessV1/"+uid]:{role:"editor",name:x.name,email:x.email},["editorRequestsV1/"+uid]:null});toast("編集権限を付与しました。")}
-      catch(err){toast("承認できませんでした。申請内容・権限を確認してください。")}}],
-    ["却下",async()=>{if(!confirm(x.name+" の申請を却下しますか？"))return;try{await db.ref("editorRequestsV1/"+uid).remove();toast("申請を却下しました。")}catch{toast("却下できませんでした。")}},"reject"]
-  ]));
- }
- if(!r.children.length)r.append(el("p","承認待ちの申請はありません。","hint"));
- for(const [uid,x] of Object.entries(editors)){
-  if(!["editor","admin"].includes(x?.role))continue;
-  const actions=x.role==="editor"?[["権限を解除",async()=>{if(!confirm(x.name+" の編集権限を解除しますか？"))return;try{await db.ref("editorAccessV1/"+uid).remove();toast("編集権限を解除しました。")}catch{toast("解除できませんでした。")}},"reject"]]:[];
-  e.append(makePerson(x.name+(x.role==="admin"?"（管理者）":""),x.email,actions));
- }
- if(!e.children.length)e.append(el("p","承認済み編集者はありません。","hint"));
+function editUrl(key){return location.origin+location.pathname+"?room="+encodeURIComponent(roomId)+"#edit="+encodeURIComponent(key)}
+function editPopup(key){
+ const url=editUrl(key);
+ popupOpen("編集専用URL（スタッフ用）",el("div",url,"output-box"),[["URLをコピー",()=>void copyText(url)],["閉じる",popupClose,true]]);
 }
-function startAdmin(){
- if(accessRole!=="admin"||reqRef)return;
- $("adminPanel").hidden=false;reqRef=db.ref("editorRequestsV1");edRef=db.ref("editorAccessV1");
- reqHandler=snap=>{requests=snap.val()||{};renderAdmin()};edHandler=snap=>{editors=snap.val()||{};renderAdmin()};
- reqRef.on("value",reqHandler,()=>toast("申請一覧を読み取れません。"));edRef.on("value",edHandler,()=>toast("編集者一覧を読み取れません。"));
+function renderLinkAdmin(){
+ const has=C.keyValid(linkRecord?.key);$("editLinkStatus").textContent=has?"発行済み（共有先だけに送ってください）":"未発行";
+ $("createEditLinkBtn").textContent=has?"編集URLを表示・コピー":"編集URLを発行";
+ $("rotateEditLinkBtn").hidden=!has;$("revokeEditLinkBtn").hidden=!has;
 }
+function startLinkAdmin(){
+ $("adminPanel").hidden=false;
+ linkRef=db.ref("editKeysV2/"+roomId);linkHandler=snap=>{linkRecord=snap.val();renderLinkAdmin()};
+ linkRef.on("value",linkHandler,()=>toast("編集URLの設定が読み取れません。"));
+}
+async function changeLink(mode){
+ if(accessRole!=="admin"||!connected)return;
+ const prompt=mode==="rotate"?"編集URLを再発行しますか？ 古いURLは使えなくなりますが、人数・履歴・閲覧URLは維持されます。":mode==="revoke"?"編集URLを無効にしますか？ 古いURLは使えなくなります。":"スタッフ用の編集URLを発行しますか？ URLを知っている人は誰でも編集できます。";
+ if(!confirm(prompt))return;
+ const next=mode==="revoke"?null:id();
+ try{
+  const result=await db.ref("editKeysV2/"+roomId).transaction(old=>{
+   if(mode==="create"&&C.keyValid(old?.key))return;
+   return {generation:(Number(old?.generation)||0)+1,...(next?{key:next}:{})};
+  },undefined,false);
+  linkRecord=result.snapshot.val();renderLinkAdmin();
+  if(next&&C.keyValid(linkRecord?.key))editPopup(linkRecord.key);else toast("編集URLを無効にしました。");
+ }catch(e){console.error(e);toast("編集URLの変更に失敗しました。")}
+}
+$("createEditLinkBtn").onclick=()=>{if(accessRole!=="admin")return;if(C.keyValid(linkRecord?.key))editPopup(linkRecord.key);else void changeLink("create")};
+$("rotateEditLinkBtn").onclick=()=>void changeLink("rotate");
+$("revokeEditLinkBtn").onclick=()=>void changeLink("revoke");
 function onAuth(user){
- const generation=++accessGeneration;stopEditor();clearAccess();accessRecord=null;accessRole="";currentUser=user;
+ const generation=++accessGeneration;stopEditor();clearAccess();accessRole="";currentUser=user;
  $("accessPanel").hidden=true;
- if(!user){$("loginPanel").hidden=false;status("ログイン待ち");return}
- $("loginPanel").hidden=true;$("accessPanel").hidden=false;$("accessEmail").textContent=user.email||"";$("accessStatus").textContent="編集権限を確認中…";
- accessRef=db.ref("editorAccessV1/"+user.uid);
- accessHandler=snap=>{
+ if(linkMode){
+  $("loginPanel").hidden=true;$("accessPanel").hidden=false;$("switchAccountBtn").hidden=true;
+  $("accessStatus").textContent="編集URLを確認中…";
+  if(!user){auth.signInAnonymously().catch(()=>linkError("編集URLに接続できません。再読み込みしてください。"));return}
+  if(!user.isAnonymous){linkError("編集URLを確認できません。別タブまたはプライベートブラウズで開いてください。");return}
+  let check=0;
+  linkRef=db.ref("editKeysV2/"+roomId+"/generation");
+  linkHandler=async snap=>{
    if(generation!==accessGeneration)return;
-   const record=snap.val(),role=["admin","editor"].includes(record?.role)?record.role:"";
-   if(role){
-     const changed=role!==accessRole;accessRecord=record;accessRole=role;clearMine();$("accessPanel").hidden=true;
-     if(changed)clearAdmin();startEditor();$("sessionLabel").textContent=(role==="admin"?"管理者：":"編集者：")+(record.name||"");
-     if(role==="admin")startAdmin();
-   }else{
-     accessRecord=null;accessRole="";if(roomRef)stopEditor();clearAdmin();showWaiting();status("編集権限の承認待ち");
-   }
+   const attempt=++check;accessRole="";stopEditor();$("accessPanel").hidden=false;$("accessStatus").textContent="編集URLを確認中…";
+   if(!snap.exists()){linkError("編集URLが無効です。管理者から新しいURLを受け取ってください。");return}
+   try{
+    await db.ref("editSessionsV2/"+user.uid+"/"+roomId).set(editKey);
+    if(generation!==accessGeneration||attempt!==check)return;
+    accessRole="link";$("accessPanel").hidden=true;startEditor();
+   }catch(e){if(generation===accessGeneration&&attempt===check)linkError("この編集URLは無効です。管理者から新しいURLを受け取ってください。");}
+  };
+  linkRef.on("value",linkHandler,()=>linkError("編集URLの確認に失敗しました。"));return;
+ }
+ $("switchAccountBtn").hidden=false;
+ if(!user){$("loginPanel").hidden=false;status("管理者ログイン待ち");return}
+ $("loginPanel").hidden=true;$("accessPanel").hidden=false;$("accessStatus").textContent="管理者権限を確認中…";
+ accessRef=db.ref("editorAccessV1/"+user.uid+"/role");
+ accessHandler=snap=>{
+  if(generation!==accessGeneration)return;
+  if(snap.val()==="admin"){if(accessRole!=="admin"){accessRole="admin";$("accessPanel").hidden=true;startEditor();startLinkAdmin()}}
+  else linkError("管理者権限がありません。スタッフは管理者から受け取った編集URLで開いてください。");
  };
- accessRef.on("value",accessHandler,()=>{if(generation!==accessGeneration)return;accessRecord=null;accessRole="";stopEditor();clearAdmin();$("accessPanel").hidden=false;$("accessStatus").textContent="権限の確認に失敗しました。再ログインしてください。";$("verifyActions").hidden=true;$("accessRequestForm").hidden=true;status("権限を確認できません。",true)});
+ accessRef.on("value",accessHandler,()=>linkError("管理者権限を確認できません。"));
 }
-$("registerBtn").onclick=async()=>{
- if(!auth||!$("loginForm").reportValidity())return;
- const email=$("mail").value.trim(),password=$("password").value;
- if(password.length<6){toast("パスワードは6文字以上にしてください。");return}
- if(!confirm("このメールアドレスで個別アカウントを登録します。編集にはメール認証と管理者の承認が必要です。登録しますか？"))return;
- $("registerBtn").disabled=true;try{await auth.createUserWithEmailAndPassword(email,password);toast("登録しました。メール認証へ進んでください。")}
- catch(err){toast("登録できませんでした。既に登録済みの場合はログインしてください。")}finally{$("password").value="";$("registerBtn").disabled=false}
-};
 $("resetPasswordBtn").onclick=async()=>{const email=$("mail").value.trim();if(!$("mail").checkValidity()||!email){$("mail").reportValidity();return}if(!confirm("入力したメールアドレスにパスワード再設定案内を送りますか？"))return;try{await auth.sendPasswordResetEmail(email);toast("再設定案内をリクエストしました。メールを確認してください。")}catch{toast("再設定メールを送れませんでした。")}};
-$("sendVerificationBtn").onclick=async()=>{if(!currentUser||currentUser.emailVerified)return;try{await currentUser.sendEmailVerification();toast("メール認証リンクを送信しました。")}catch{toast("送信できませんでした。しばらく待って再度お試しください。")}};
-$("verifyRefreshBtn").onclick=async()=>{if(!currentUser)return;try{await currentUser.reload();await currentUser.getIdToken(true);if(!currentUser.emailVerified){toast("メール内の認証リンクを確認してください。");return}if(!isEditor())showWaiting();toast("メール認証を確認しました。")}catch{toast("認証状態を確認できませんでした。")}};
-$("accessRequestForm").onsubmit=async e=>{e.preventDefault();if(!currentUser?.emailVerified||isEditor()||!connected)return;
- const name=$("requestName").value.trim();if(!name||name.length>80){toast("名前を入力してください。");return}
- try{await db.ref("editorRequestsV1/"+currentUser.uid).set({name,email:currentUser.email,requestedAt:Date.now()});toast("申請しました。管理者の承認をお待ちください。")}catch{toast("申請できませんでした。接続・メール認証を確認してください。")}
-};
 $("switchAccountBtn").onclick=()=>void auth?.signOut();
-
 init();
