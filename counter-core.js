@@ -6,7 +6,7 @@ const obj=x=>x&&typeof x==="object"&&!Array.isArray(x)?x:{};
 const number=(v,d=0)=>Number.isFinite(Number(v))?Number(v):d;
 const array=x=>Array.isArray(x)?x.filter(Boolean):Object.values(obj(x)).filter(Boolean);
 const keyValid=x=>typeof x==="string"&&/^[a-f0-9]{32}$/.test(x);
-const roomValid=x=>typeof x==="string"&&x.length>0&&x.length<=120&&!/[.#$\[\]\/\u0000-\u001f\u007f]/.test(x)&&!["share",VIEW_PATH,"editorAccessV1","editorRequestsV1","editKeysV2","editSessionsV2","viewOwnerV2"].includes(x);
+const roomValid=x=>typeof x==="string"&&x.length>0&&x.length<=120&&!/[.#$\[\]\/\u0000-\u001f\u007f]/.test(x)&&!["share",VIEW_PATH,"editorAccessV1","editorRequestsV1","editKeysV2","editSessionsV2","viewOwnerV2","managerKeyV3","managerSessionsV3"].includes(x);
 function normalize(raw){
  const r=obj(raw),source=array(r.items),items=source.map((i,n)=>({id:typeof i.id==="string"&&i.id?i.id:"legacy-"+n,name:String(i.name||"名称未設定"),step:Math.max(1,number(i.step,1)),count:number(i.count)}));
  const op=array(r.historyV2).filter(x=>typeof x.id==="string"&&["count","undo","reset","remove"].includes(x.kind)).slice(-LIMIT).map(h=>({...h}));
