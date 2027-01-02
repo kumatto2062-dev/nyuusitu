@@ -240,7 +240,7 @@ function onAuth(user){
  $("loginPanel").hidden=true;$("accessPanel").hidden=false;
  const label=managerMode?"管理専用URL":"編集URL",key=managerMode?managerKey:editKey;
  $("accessStatus").textContent=label+"を確認中…";
- if(!user){auth.signInAnonymously().catch(()=>linkError(label+"に接続できません。再読み込みしてください。"));return}
+ if(!user){auth.signInAnonymously().catch(err=>{const code=typeof err?.code==="string"?err.code:"";linkError(label+"に接続できません。再読み込みしてください。"+(code?" ("+code+")":""))});return}
  if(!user.isAnonymous){linkError(label+"を確認できません。別タブまたはプライベートブラウズで開いてください。");return}
  let check=0;
  accessRef=db.ref(managerMode?"managerKeyV3/generation":"editKeysV2/"+roomId+"/generation");
