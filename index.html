@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
-<title>入室人数管理ツール v0.2.0</title>
+<title>入室人数管理ツール v0.2.1</title>
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <style>
@@ -189,11 +189,11 @@ textarea{height:130px;resize:vertical;line-height:1.6}
 <h1>入室人数管理ツール</h1>
 <div id="status">接続中…</div>
 
-<div id="loginPanel" class="card" hidden><h2>管理者ログイン</h2><p class="hint">管理者はログインして編集URLを発行できます。スタッフ・配信者は共有された編集URLを開くだけで編集可能。閲覧用URLもログイン不要です。</p><form id="loginForm"><label for="mail">メールアドレス</label><input type="email" id="mail" autocomplete="username" required><label for="password" style="margin-top:12px">パスワード</label><input type="password" id="password" autocomplete="current-password" required><button class="main-btn" id="loginBtn">ログイン</button><button class="auth-link" id="resetPasswordBtn" type="button">パスワードを再設定</button></form></div>
-<div id="accessPanel" class="card" hidden><h2>アクセス確認</h2><p id="accessStatus" role="status">編集URLを確認中…</p><button class="auth-link" id="switchAccountBtn" type="button">ログアウト・別アカウント</button></div>
+<div id="loginPanel" class="card" hidden><h2>専用URLから開いてください</h2><p class="hint">このサイトは管理・編集・閲覧の3種類の専用URLで利用します。配信者やスタッフは共有された編集URLから開いてください。管理専用URLは管理者だけが保管してください。</p></div>
+<div id="accessPanel" class="card" hidden><h2>アクセス確認</h2><p id="accessStatus" role="status">編集URLを確認中…</p></div>
 <div id="viewerPanel" class="card" hidden><h2 id="viewerTitle">入室耐久の進捗（閲覧用）</h2><div id="viewerNumbers" hidden><span class="viewer-count" id="viewerTotal">—</span><span class="viewer-goal"> / <span id="viewerGoal">—</span>人</span><div id="viewerRemaining" class="viewer-remaining"></div></div><p id="viewerMessage" class="hint" role="status">接続中…</p><p class="hint">この画面は人数の確認専用です。</p></div>
 <div id="operatorArea" hidden>
-<div id="sessionBanner"><span id="sessionLabel">管理者用</span><button id="signOutBtn" type="button" hidden>ログアウト</button></div>
+<div id="sessionBanner"><span id="sessionLabel">管理者用</span></div>
 <div id="totalBox">
   現在人数：<span id="total">0</span> / <span id="goal">0</span>人
   <div id="remaining" class="remaining" role="status">目標未設定</div>
@@ -226,7 +226,7 @@ textarea{height:130px;resize:vertical;line-height:1.6}
   <button id="stopShareBtn" class="main-btn share-stop" hidden>共有を停止</button>
 </div>
 </div>
-<section id="adminPanel" class="card" hidden><div class="section-title"><span>🔑</span><strong>編集用URL（管理者のみ）</strong></div><p class="hint">このURLを知っている人はログイン不要で編集できます。閲覧用とは別のURLです。</p><p id="editLinkStatus" class="hint">未発行</p><button id="createEditLinkBtn" class="main-btn" type="button">編集URLを発行</button><button id="rotateEditLinkBtn" class="main-btn auth-secondary" type="button" hidden>編集URLを再発行</button><button id="revokeEditLinkBtn" class="main-btn share-stop" type="button" hidden>編集URLを無効にする</button></section>
+<section id="adminPanel" class="card" hidden><div class="section-title"><span>🔑</span><strong>編集用URL（管理専用URLのみ）</strong></div><p class="hint">このURLを知っている人はログイン不要で編集できます。閲覧用とは別のURLです。</p><p id="editLinkStatus" class="hint">未発行</p><button id="createEditLinkBtn" class="main-btn" type="button">編集URLを発行</button><button id="rotateEditLinkBtn" class="main-btn auth-secondary" type="button" hidden>編集URLを再発行</button><button id="revokeEditLinkBtn" class="main-btn share-stop" type="button" hidden>編集URLを無効にする</button></section>
 <div id="notice" hidden role="status"></div>
 
 <div id="popupOverlay">
