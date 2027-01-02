@@ -15,7 +15,7 @@ let db=null,auth=null,currentUser=null,connected=false,loaded=false,room=C.norma
 let roomRef=null,roomHandler=null,teikiDirty=false,noticeTimer=0,viewWrite=Promise.resolve(),publishError="",authEpoch=0,currentViewer=null;
 const publishing=new Map();
 const popup=$("popup"),overlay=$("popupOverlay");
-function status(text,error=false){$("status").textContent=text;$("status").style.color=error?"#bd292f":"var(--muted)"}
+function status(text,error=false){const node=$("status");node.textContent=text;node.dataset.tone=error||/オフライン|失敗|できません/.test(text)?"error":text==="オンライン・同期済み"?"ok":"pending";node.style.color=error?"#bd292f":"var(--muted)"}
 function toast(text){$("notice").textContent=text;$("notice").hidden=false;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$("notice").hidden=true,3500)}
 function el(tag,value,cls){let x=document.createElement(tag);if(cls)x.className=cls;if(value!==undefined)x.textContent=value;return x}
 function id(){const bytes=new Uint8Array(16);crypto.getRandomValues(bytes);return Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("")}
@@ -24,8 +24,15 @@ function popupClose(){overlay.style.display="none"}
 overlay.onclick=e=>{if(e.target===overlay)popupClose()};
 window.addEventListener("keydown",e=>{if(e.key==="Escape")popupClose()});
 function canWrite(){return !viewerMode&&connected&&loaded&&isEditor()}
-function remainingText(p){return p.remaining===null?"目標未設定":p.achieved?"目標達成！ 残り0人":"あと "+p.remaining+" 人"}
-function setProgress(p){$("total").textContent=p.total;$("goal").textContent=p.goal;$("remaining").textContent=remainingText(p);$("remaining").dataset.achieved=String(p.achieved)}
+const formatNumber=n=>Number(n).toLocaleString("ja-JP",{maximumFractionDigits:12});
+function paintNumber(node,n){const t=typeof n==="number"?formatNumber(n):String(n);node.textContent=t;node.dataset.unset=String(typeof n!=="number");node.style.setProperty("--fit",Math.min(17,100/(t.length*.60+1.7)).toFixed(3)+"cqw")}
+function remainingText(p){return p.remaining===null?"目標未設定":p.achieved?"目標達成！ 残り0人":"あと "+formatNumber(p.remaining)+" 人"}
+function setProgress(p){
+ paintNumber($("total"),p.total);paintNumber($("goal"),p.goal);paintNumber($("remaining"),p.remaining===null?"未設定":p.remaining);
+ $("remainUnit").hidden=p.remaining===null;$("remainCard").classList.toggle("achieved",p.achieved);
+ $("remainHint").textContent=p.remaining===null?"目標を設定してください":p.achieved?"目標達成！":"目標までの残り人数";
+ $("remaining").dataset.achieved=String(p.achieved)
+}
 function updateControls(){
  const ok=canWrite();
  for(const k of ["resetTotalBtn","setGoalBtn","addBtn","saveTeikiBtn","shareBtn","stopShareBtn"])$(k).disabled=!ok||pending>0;
@@ -35,13 +42,14 @@ function updateControls(){
 }
 function renderHistory(){
  $("historyTitle").textContent="操作履歴（"+room.historyV2.length+"件）";
+ const last=room.historyV2.at(-1); $("lastOperation").textContent=last?"直前："+(last.name|| (last.kind==="reset"?"合計リセット":"操作"))+" "+(last.delta>0?"+":"")+formatNumber(last.delta??0)+"人":"操作履歴なし";
  const rows=room.historyV2.slice().reverse().map(h=>{
-  const row=el("li");row.dataset.undone=String(!!h.undone);
+  const row=el("li");row.dataset.undone=String(!!h.undone);row.dataset.negative=String(h.delta<0);
   const label=h.kind==="count"?h.name+(h.undone?"（取消済み）":""):h.kind==="undo"?h.name+" の取り消し":h.kind==="remove"?h.name+" を削除":"合計をリセット";
   const time=el("time",h.at?new Date(h.at).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit",second:"2-digit"}):"—");
-  row.append(time,el("span",label),el("strong",(h.delta>0?"+":"")+(h.delta??0)+"人","delta"));return row;
+  row.append(time,el("span",label),el("strong",(h.delta>0?"+":"")+formatNumber(h.delta??0)+"人","delta"));return row;
  });$("historyList").replaceChildren(...rows);
- if(!rows.length)$("historyList").append(el("li","まだ操作履歴はありません。"));
+ if(!rows.length)$("historyList").append(el("li","まだ操作履歴はありません。","empty"));
 }
 function render(){
  setProgress(C.progress(room));
@@ -50,7 +58,7 @@ function render(){
  container.replaceChildren();
  room.items.forEach((item,index)=>{
   const row=el("div","","item");row.dataset.itemId=item.id;
-  const minus=el("button","−","icon-btn minus"),plus=el("button","＋","icon-btn plus");
+  const minus=el("button","−"+formatNumber(item.step),"icon-btn minus"),plus=el("button","＋"+formatNumber(item.step),"icon-btn plus");
   minus.type=plus.type="button";minus.setAttribute("aria-label",item.name+" を"+item.step+"人減らす");plus.setAttribute("aria-label",item.name+" を"+item.step+"人増やす");
   minus.onclick=()=>void mutate({type:"count",itemId:item.id,direction:-1});plus.onclick=()=>void mutate({type:"count",itemId:item.id,direction:1});
   const stepWrap=el("div","","item-step-input"),step=el("input");step.type="number";step.min="1";step.step="1";step.value=item.step;step.dataset.itemId=item.id;step.setAttribute("aria-label",item.name+" の増減人数");
@@ -58,9 +66,11 @@ function render(){
   stepWrap.append(step);
   const remove=el("button","削除","delete");remove.type="button";remove.onclick=()=>{if(confirm("「"+item.name+"」を削除しますか？\nこの項目の人数も合計から除外されます。"))void mutate({type:"remove",itemId:item.id})};
   const order=el("div","","order-buttons"),up=el("button","↑","order-btn up"),down=el("button","↓","order-btn down");up.type=down.type="button";up.setAttribute("aria-label",item.name+" を上へ");down.setAttribute("aria-label",item.name+" を下へ");up.dataset.boundary=String(index===0);down.dataset.boundary=String(index===room.items.length-1);up.onclick=()=>void mutate({type:"move",itemId:item.id,direction:-1});down.onclick=()=>void mutate({type:"move",itemId:item.id,direction:1});order.append(up,down);
-  row.append(minus,el("div",item.name,"item-name"),stepWrap,plus,remove,order);container.append(row);
+  const name=el("div",item.name,"item-name");name.append(el("span","1回の増減 "+formatNumber(item.step)+"人","item-step-hint"));const cfg=el("div","","item-config");cfg.append(el("span","増減人数","small muted"),stepWrap,order,remove);row.append(name,minus,plus,cfg);container.append(row);
  });
+ if(!room.items.length){container.append(el("p","項目がありません。「項目設定」から追加できます。","muted small"))}
  renderHistory();
+ $("templatePreview").textContent=room.teiki?C.format(room.teiki,room):"定期文章が未設定です。「編集」から設定できます。";
  if(!teikiDirty)$("teikiText").value=room.teiki;
  const active=!!room.viewV2?.active;
  $("shareBtn").textContent=active?"閲覧用URLを表示・コピー":"閲覧用URLを作成";
@@ -127,6 +137,9 @@ $("addBtn").onclick=async()=>{
  if(!name||!Number.isSafeInteger(step)||step<1){toast("項目名と1以上の整数を入力してください。");return}
  if(await mutate({type:"add",itemId:id(),name,step})){if($("newItemName").value.trim()===name)$("newItemName").value="";$("newItemStep").value="1"}
 };
+$("itemSettings").onclick=()=>{const open=$("counter").classList.toggle("config");$("itemSettings").textContent=open?"設定を閉じる":"⚙ 項目設定";$("itemSettings").setAttribute("aria-expanded",String(open))};
+$("editTemplateBtn").onclick=()=>{const open=$("templateEdit").hidden;$("templateEdit").hidden=!open;$("editTemplateBtn").textContent=open?"編集を閉じる":"編集";$("editTemplateBtn").setAttribute("aria-expanded",String(open))};
+$("shareTop").onclick=()=>{$("shareSettings").open=true;$("shareSettings").scrollIntoView({block:"nearest",behavior:"smooth"})};
 $("teikiText").oninput=()=>{teikiDirty=true};
 $("saveTeikiBtn").onclick=async()=>{const text=$("teikiText").value.trim();if(!text){toast("定期文章を入力してください。");return;}if(await mutate({type:"teiki",text})){if($("teikiText").value.trim()===text)teikiDirty=false;toast("定期文章を保存しました。")}};
 $("copyNowBtn").onclick=()=>void copyText(C.format(room.teiki,room));
@@ -141,7 +154,7 @@ $("shareBtn").onclick=async()=>{
 };
 $("stopShareBtn").onclick=async()=>{const key=room.viewV2?.key;if(!key||!confirm("閲覧用の共有を停止しますか？"))return;
  if(await mutate({type:"shareStop",key})){if(await schedulePublish(room))toast("共有を停止しました。");else toast("停止の反映に失敗しました。再接続後に再試行してください。")}};
-function stopEditor(){authEpoch++;if(roomRef&&roomHandler)roomRef.off("value",roomHandler);roomRef=roomHandler=null;loaded=false;room=C.normalize(null);teikiDirty=false;popupClose();popup.replaceChildren();$("items").replaceChildren();$("historyList").replaceChildren();$("teikiText").value="";$("operatorArea").hidden=true}
+function stopEditor(){authEpoch++;if(roomRef&&roomHandler)roomRef.off("value",roomHandler);roomRef=roomHandler=null;loaded=false;room=C.normalize(null);teikiDirty=false;popupClose();popup.replaceChildren();$("items").replaceChildren();$("historyList").replaceChildren();$("teikiText").value="";$("templatePreview").textContent="";$("lastOperation").textContent="";$("operatorArea").hidden=true}
 function startEditor(){
  if(!isEditor())return;
  if(!C.roomValid(roomId)){status("部屋URLが正しくありません。",true);return}
@@ -154,7 +167,7 @@ function startEditor(){
 }
 function showViewer(p,active,message){
  $("viewerNumbers").hidden=!active;$("viewerMessage").textContent=message;
- if(!active)return;$("viewerTotal").textContent=p.total;$("viewerGoal").textContent=p.goal;
+ if(!active)return;$("viewerTotal").textContent=formatNumber(p.total);$("viewerGoal").textContent=formatNumber(p.goal);
  $("viewerRemaining").textContent=remainingText(p);$("viewerRemaining").dataset.achieved=String(p.achieved);
 }
 function renderLiveViewer(){
