@@ -28,7 +28,7 @@ const formatNumber=n=>Number(n).toLocaleString("ja-JP",{maximumFractionDigits:12
 function paintNumber(node,n){const t=typeof n==="number"?formatNumber(n):String(n);node.textContent=t;node.dataset.unset=String(typeof n!=="number");node.style.setProperty("--fit",Math.min(17,100/(t.length*.60+1.7)).toFixed(3)+"cqw")}
 function remainingText(p){return p.remaining===null?"目標未設定":p.achieved?"目標達成！ 残り0人":"あと "+formatNumber(p.remaining)+" 人"}
 function setProgress(p){
- paintNumber($("total"),p.total);paintNumber($("goal"),p.goal);paintNumber($("remaining"),p.remaining===null?"未設定":p.remaining);
+ paintNumber($("total"),p.total);paintNumber($("goal"),p.goal);$("mobileGoalText").textContent=formatNumber(p.goal);paintNumber($("remaining"),p.remaining===null?"未設定":p.remaining);
  $("remainUnit").hidden=p.remaining===null;$("remainCard").classList.toggle("achieved",p.achieved);
  $("remainHint").textContent=p.remaining===null?"目標を設定してください":p.achieved?"目標達成！":"目標までの残り人数";
  $("remaining").dataset.achieved=String(p.achieved)
@@ -38,11 +38,13 @@ function updateControls(){
  for(const k of ["resetTotalBtn","setGoalBtn","addBtn","saveTeikiBtn","shareBtn","stopShareBtn"])$(k).disabled=!ok||pending>0;
  $("undoBtn").disabled=!ok||pending>0||!C.undoCandidate(room);
  $("copyNowBtn").disabled=!loaded||!connected||pending>0||!room.teiki;$("showTeikiBtn").disabled=!loaded||!connected||pending>0||!room.teiki;
+ $("mobileGoalBtn").disabled=$("setGoalBtn").disabled;$("mobileCopyBtn").disabled=$("copyNowBtn").disabled;$("mobileUndoBtn").disabled=$("undoBtn").disabled;$("mobileResetBtn").disabled=$("resetTotalBtn").disabled;
  $("items").querySelectorAll("button,input").forEach(b=>{b.disabled=!ok||b.dataset.boundary==="true"});
 }
 function renderHistory(){
  $("historyTitle").textContent="操作履歴（"+room.historyV2.length+"件）";
  const last=room.historyV2.at(-1); $("lastOperation").textContent=last?"直前："+(last.name|| (last.kind==="reset"?"合計リセット":"操作"))+" "+(last.delta>0?"+":"")+formatNumber(last.delta??0)+"人":"操作履歴なし";
+ $("mobileLast").textContent=$("lastOperation").textContent;$("mobileHistoryCount").textContent=room.historyV2.length+"件";
  const rows=room.historyV2.slice().reverse().map(h=>{
   const row=el("li");row.dataset.undone=String(!!h.undone);row.dataset.negative=String(h.delta<0);
   const label=h.kind==="count"?h.name+(h.undone?"（取消済み）":""):h.kind==="undo"?h.name+" の取り消し":h.kind==="remove"?h.name+" を削除":"合計をリセット";
@@ -57,7 +59,7 @@ function render(){
  // Keep the original two large -/+ buttons. No per-item count column.
  container.replaceChildren();
  room.items.forEach((item,index)=>{
-  const row=el("div","","item");row.dataset.itemId=item.id;
+  const row=el("div","","item");row.dataset.itemId=item.id;row.dataset.stepSize=item.step>=10000000?"huge":item.step>=1000?"large":item.step>=100?"mid":"normal";
   const minus=el("button","−"+formatNumber(item.step),"icon-btn minus"),plus=el("button","＋"+formatNumber(item.step),"icon-btn plus");
   minus.type=plus.type="button";minus.setAttribute("aria-label",item.name+" を"+item.step+"人減らす");plus.setAttribute("aria-label",item.name+" を"+item.step+"人増やす");
   minus.onclick=()=>void mutate({type:"count",itemId:item.id,direction:-1});plus.onclick=()=>void mutate({type:"count",itemId:item.id,direction:1});
@@ -139,6 +141,16 @@ $("addBtn").onclick=async()=>{
 };
 $("itemSettings").onclick=()=>{const open=$("counter").classList.toggle("config");$("itemSettings").textContent=open?"設定を閉じる":"⚙ 項目設定";$("itemSettings").setAttribute("aria-expanded",String(open))};
 $("editTemplateBtn").onclick=()=>{const open=$("templateEdit").hidden;$("templateEdit").hidden=!open;$("editTemplateBtn").textContent=open?"編集を閉じる":"編集";$("editTemplateBtn").setAttribute("aria-expanded",String(open))};
+$("mobileGoalBtn").onclick=()=>$("setGoalBtn").click();
+$("mobileCopyBtn").onclick=()=>$("copyNowBtn").click();
+$("mobileUndoBtn").onclick=()=>$("undoBtn").click();
+$("mobileResetBtn").onclick=()=>$("resetTotalBtn").click();
+for(const [button,section] of [["mobileTemplateToggle","templateCard"],["mobileHistoryToggle","historyBox"]]){
+ $(button).setAttribute("aria-controls",section);
+ $(button).onclick=()=>{const open=$(section).classList.toggle("mobile-open");$(button).setAttribute("aria-expanded",String(open))};
+}
+document.addEventListener("focusin",e=>{if(e.target.matches("input,textarea,select"))document.body.classList.add("keyboard-editing")});
+document.addEventListener("focusout",()=>requestAnimationFrame(()=>{document.body.classList.toggle("keyboard-editing",!!document.activeElement?.matches("input,textarea,select"))}));
 $("shareTop").onclick=()=>{$("shareSettings").open=true;$("shareSettings").scrollIntoView({block:"nearest",behavior:"smooth"})};
 $("teikiText").oninput=()=>{teikiDirty=true};
 $("saveTeikiBtn").onclick=async()=>{const text=$("teikiText").value.trim();if(!text){toast("定期文章を入力してください。");return;}if(await mutate({type:"teiki",text})){if($("teikiText").value.trim()===text)teikiDirty=false;toast("定期文章を保存しました。")}};
@@ -154,13 +166,13 @@ $("shareBtn").onclick=async()=>{
 };
 $("stopShareBtn").onclick=async()=>{const key=room.viewV2?.key;if(!key||!confirm("閲覧用の共有を停止しますか？"))return;
  if(await mutate({type:"shareStop",key})){if(await schedulePublish(room))toast("共有を停止しました。");else toast("停止の反映に失敗しました。再接続後に再試行してください。")}};
-function stopEditor(){authEpoch++;if(roomRef&&roomHandler)roomRef.off("value",roomHandler);roomRef=roomHandler=null;loaded=false;room=C.normalize(null);teikiDirty=false;popupClose();popup.replaceChildren();$("items").replaceChildren();$("historyList").replaceChildren();$("teikiText").value="";$("templatePreview").textContent="";$("lastOperation").textContent="";$("operatorArea").hidden=true}
+function stopEditor(){authEpoch++;if(roomRef&&roomHandler)roomRef.off("value",roomHandler);roomRef=roomHandler=null;loaded=false;room=C.normalize(null);teikiDirty=false;popupClose();popup.replaceChildren();$("items").replaceChildren();$("historyList").replaceChildren();$("teikiText").value="";$("templatePreview").textContent="";$("lastOperation").textContent="";$("mobileLast").textContent="";$("operatorArea").hidden=true}
 function startEditor(){
  if(!isEditor())return;
  if(!C.roomValid(roomId)){status("部屋URLが正しくありません。",true);return}
  if(roomRef)return;
  $("loginPanel").hidden=true;$("operatorArea").hidden=false;
- $("sessionLabel").textContent=accessRole==="admin"?"管理専用URLで編集中":"共有URLで編集中";
+ $("sessionLabel").textContent=accessRole==="admin"?"管理専用URLで編集中":"共有URLで編集中";$("mobileRole").textContent=accessRole==="admin"?"管理用":"編集用";
  roomRef=db.ref(roomId);roomHandler=snap=>accept(snap.val());
  roomRef.on("value",roomHandler,err=>{console.error(err);loaded=false;status("データの読み取り権限がありません。編集用URLまたは管理専用URLを確認してください。",true);updateControls()});
  render();
