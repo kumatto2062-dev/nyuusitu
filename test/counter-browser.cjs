@@ -1,5 +1,5 @@
 const fs=require('node:fs'),http=require('node:http'),assert=require('node:assert/strict'),{chromium}=require('playwright');
-const root={default:{items:[{id:"a",name:"初見さん",step:2,count:4},{id:"b",name:"リスナー",step:1,count:1}],goal:10,teiki:"○○○ / △△△、あと◇◇◇人",otherData:"keep"},editorAccessV1:{admin:{role:"admin",name:"管理者",email:"admin@example.test"},editor:{role:"editor",name:"スタッフ",email:"editor@example.test"}},editorRequestsV1:{},share:{oldshare1234:{items:[{id:"old",name:"旧データ",step:1,count:99}],goal:100,teiki:"旧"}}};
+const root={managerKeyV3:{key:"e".repeat(32),generation:1},default:{items:[{id:"a",name:"初見さん",step:2,count:4},{id:"b",name:"リスナー",step:1,count:1}],goal:10,teiki:"○○○ / △△△、あと◇◇◇人",otherData:"keep"},editorAccessV1:{admin:{role:"admin",name:"管理者",email:"admin@example.test"},editor:{role:"editor",name:"スタッフ",email:"editor@example.test"}},editorRequestsV1:{},share:{oldshare1234:{items:[{id:"old",name:"旧データ",step:1,count:99}],goal:100,teiki:"旧"}}};
 const writes=[];let anonN=0;let reads=[];
 const get=path=>path.split("/").reduce((r,k)=>r?.[k],root)??null;
 function set(path,v){const keys=path.split("/"),last=keys.pop();let p=keys.reduce((r,k)=>r[k]??={},root);if(v===null)delete p[last];else p[last]=v;}
@@ -28,7 +28,7 @@ const server=http.createServer(async(req,res)=>{
  const u=new URL(req.url,"http://localhost");if(u.pathname==="/fixture-db"){
  let path=u.searchParams.get("p");res.setHeader("content-type","application/json");
  if(req.method==="POST"){let raw="";for await(const chunk of req)raw+=chunk;const {before,after,authenticated,kind,value,values}=JSON.parse(raw);if(!authenticated){res.statusCode=403;res.end("{}");return}
- if(kind==="set"){if(path.startsWith("editSessionsV2/")&&value!==get("editKeysV2/default/key")){res.statusCode=403;res.end("{}");return}set(path,value);writes.push(path);res.end("{}");return}if(kind==="update"){for(const [k,v] of Object.entries(values))set(k,v);writes.push("update");res.end("{}");return}
+ if(kind==="set"){if(path.startsWith("managerSessionsV3/")&&value!==get("managerKeyV3/key")){res.statusCode=403;res.end("{}");return}if(path.startsWith("editSessionsV2/")&&value!==get("editKeysV2/default/key")){res.statusCode=403;res.end("{}");return}set(path,value);writes.push(path);res.end("{}");return}if(kind==="update"){for(const [k,v] of Object.entries(values))set(k,v);writes.push("update");res.end("{}");return}
  if(JSON.stringify(get(path))!==JSON.stringify(before)){res.statusCode=409;res.end("{}");return}set(path,after);writes.push(path);res.end("{}");return;}
  reads.push({path,uid:u.searchParams.get("uid")});res.end(JSON.stringify({value:get(path)}));return;}
  if(u.pathname==="/"){res.setHeader("content-type","text/html");res.end(html);return}
@@ -39,7 +39,8 @@ const server=http.createServer(async(req,res)=>{
 (async()=>{await new Promise(r=>server.listen(0,"127.0.0.1",r));const url="http://127.0.0.1:"+server.address().port,c=(await import(process.env.CHROMIUM_PACKAGE||'@sparticuz/chromium')).default;const br=await chromium.launch({executablePath:await c.executablePath(),headless:true,args:c.args});
 const errors=[];try{
  async function mkPage(){let context=await br.newContext({viewport:{width:390,height:844}}),p=await context.newPage();p.on("pageerror",e=>{errors.push(e.message);console.log("PAGEERROR",e.message)});p.on("dialog",d=>d.accept());await p.route("**/*",r=>r.request().url().startsWith(url)?r.continue():r.abort());return p;}
- async function login(p,email="admin@example.test"){await p.goto(url);await p.locator("#loginPanel").waitFor({state:"visible"});await p.locator("#mail").fill(email);await p.locator("#password").fill("dummy");await p.locator("#loginBtn").click();await p.locator(".plus").first().waitFor();await p.waitForFunction(()=>document.querySelector("#total").textContent==="5");}
+ async function login(p){await p.goto(url+"#manage="+"e".repeat(32));await p.locator(".plus").first().waitFor();await p.waitForFunction(()=>document.querySelector("#total").textContent==="5");}
+ const plain=await mkPage();await plain.goto(url);await plain.locator("#loginPanel").waitFor({state:"visible"});assert.equal(await plain.locator('input[type=password]').count(),0);assert(!(await plain.locator("#operatorArea").isVisible()));
  const p=await mkPage();await login(p);assert.match(await p.locator("#remaining").innerText(),/あと 5 人/);
  if(process.env.PREVIEW_DIR)await p.screenshot({path:process.env.PREVIEW_DIR+"/operator.png",fullPage:true});
  await p.locator("#createEditLinkBtn").click();await p.locator("#popup .output-box").waitFor();const editorLink=await p.locator("#popup .output-box").innerText();assert.match(editorLink,/#edit=[0-9a-f]{32}$/);await p.getByRole("button",{name:"閉じる",exact:true}).click();
