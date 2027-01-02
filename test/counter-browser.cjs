@@ -3,7 +3,7 @@ const root={managerKeyV3:{key:"e".repeat(32),generation:1},default:{items:[{id:"
 const writes=[];let anonN=0;let reads=[];
 const get=path=>path.split("/").reduce((r,k)=>r?.[k],root)??null;
 function set(path,v){const keys=path.split("/"),last=keys.pop();let p=keys.reduce((r,k)=>r[k]??={},root);if(v===null)delete p[last];else p[last]=v;}
-const html=fs.readFileSync("index.html","utf8").replace(/<script src="https:\/\/www.gstatic.com\/firebasejs\/[^"]+"><\/script>/g,"").replace('<script src="counter-core.js"></script>','<script src="fixture.js"></script><script src="counter-core.js"></script>');
+const html=fs.readFileSync("index.html","utf8").replace(/<script src="https:\/\/www.gstatic.com\/firebasejs\/[^"]+"><\/script>/g,"").replace('<script src="counter-core.js?v=021"></script>','<script src="fixture.js"></script><script src="counter-core.js?v=021"></script>');
 const fixture=`
 (()=>{
 const snap=v=>({val:()=>v,exists:()=>v!==null});
