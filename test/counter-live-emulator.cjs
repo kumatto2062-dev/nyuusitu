@@ -23,7 +23,7 @@ const server=http.createServer((req,res)=>{
  const c=(await import(process.env.CHROMIUM_PACKAGE||'@sparticuz/chromium')).default,br=await chromium.launch({executablePath:await c.executablePath(),headless:true,args:c.args});
  const ctxs=[],errors=[];
  try{
-  async function page(){const ctx=await br.newContext({viewport:{width:390,height:844},permissions:['clipboard-read','clipboard-write']});ctxs.push(ctx);
+  async function page(){const ctx=await br.newContext({viewport:{width:1024,height:844},permissions:['clipboard-read','clipboard-write']});ctxs.push(ctx);
    const p=await ctx.newPage();p.on('dialog',d=>d.accept());p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(m.type()==='error')console.log('browser:',m.text().slice(0,160))});
    await p.route('**/*',r=>{const u=new URL(r.request().url());return u.hostname==='127.0.0.1'&&['9009','9099',String(server.address().port)].includes(u.port)?r.continue():r.abort()});return p;}
   async function ready(p,count){await p.waitForFunction(n=>document.querySelector('#operatorArea').hidden===false&&document.querySelector('#total').textContent===String(n)&&!document.querySelector('.plus')?.disabled,count,{timeout:25000})}
@@ -31,9 +31,9 @@ const server=http.createServer((req,res)=>{
   const a=await page();await a.goto(url+'#manage='+managerKey);await ready(a,5);await a.locator('#shareTop').click();assert(await a.locator('#adminPanel').isVisible());assert.equal(await a.locator('input[type=password]').count(),0);
   const plain=await page();await plain.goto(url);await plain.locator('#loginPanel').waitFor();assert(!(await plain.locator('#operatorArea').isVisible()));
   await a.locator('#createEditLinkBtn').click();await a.locator('#popup .output-box').waitFor();const old=await a.locator('#popup .output-box').innerText();assert(old.endsWith('#edit='+existingEdit));await closePopup(a);
-  const b=await page(),d=await page();await Promise.all([b.goto(old),d.goto(old)]);await Promise.all([ready(b,5),ready(d,5)]);
+  const b=await page(),d=await page();await b.setViewportSize({width:390,height:844});await d.setViewportSize({width:390,height:844});await Promise.all([b.goto(old),d.goto(old)]);await Promise.all([ready(b,5),ready(d,5)]);
   await Promise.all([b.locator('.plus').click(),d.locator('.plus').click()]);await Promise.all([ready(a,7),ready(b,7),ready(d,7)]);
-  await b.locator('#undoBtn').click();await ready(a,6);await b.locator('#copyNowBtn').click();await b.waitForFunction(()=>document.querySelector('#notice').textContent.includes('コピーしました'));assert.equal(await b.evaluate(()=>navigator.clipboard.readText()),'あと4人');
+  await b.locator('#mobileUndoBtn').click();await ready(a,6);await b.locator('#mobileCopyBtn').click();await b.waitForFunction(()=>document.querySelector('#notice').textContent.includes('コピーしました'));assert.equal(await b.evaluate(()=>navigator.clipboard.readText()),'あと4人');
   await a.locator('#shareBtn').click();await a.locator('#popup .output-box').waitFor();const view=await a.locator('#popup .output-box').innerText();assert(view.endsWith('?view='+existingView));await closePopup(a);
   const v=await page();await v.goto(view);await v.waitForFunction(()=>document.querySelector('#viewerTotal').textContent==='6');assert(!(await v.locator('#operatorArea').isVisible()));
   await a.locator('#rotateEditLinkBtn').click();await a.locator('#popup .output-box').waitFor();const next=await a.locator('#popup .output-box').innerText();assert.notEqual(old,next);await closePopup(a);
