@@ -1,7 +1,7 @@
 "use strict";
 const C=CounterCore,$=id=>document.getElementById(id);
 const firebaseConfig={
-  apiKey:"AIzaSyCYr6Z1zM9fz9k0QFROcLghAaBWPlxFXJs",authDomain:"nyuusitu.firebaseapp.com",projectId:"nyuusitu",
+  apiKey:"AIzaSyCY6r1ZzM9fz9k0QFROcLghAaBWPlxFXJs",authDomain:"nyuusitu.firebaseapp.com",projectId:"nyuusitu",
   storageBucket:"nyuusitu.firebasestorage.app",messagingSenderId:"52996193895",appId:"1:52996193895:web:637df16d38513bd77b9ec2",
   measurementId:"G-JGLQ6MGVMD",databaseURL:"https://nyuusitu-default-rtdb.firebaseio.com/"
 };
