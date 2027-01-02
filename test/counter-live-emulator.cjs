@@ -27,8 +27,8 @@ const server=http.createServer((req,res)=>{
    const p=await ctx.newPage();p.on('dialog',d=>d.accept());p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(m.type()==='error')console.log('browser:',m.text().slice(0,160))});
    await p.route('**/*',r=>{const u=new URL(r.request().url());return u.hostname==='127.0.0.1'&&['9009','9099',String(server.address().port)].includes(u.port)?r.continue():r.abort()});return p;}
   async function ready(p,count){await p.waitForFunction(n=>document.querySelector('#operatorArea').hidden===false&&document.querySelector('#total').textContent===String(n)&&!document.querySelector('.plus')?.disabled,count,{timeout:25000})}
-  async function closePopup(p){await p.getByRole('button',{name:'閉じる',exact:true}).click()}
-  const a=await page();await a.goto(url+'#manage='+managerKey);await ready(a,5);assert(await a.locator('#adminPanel').isVisible());assert.equal(await a.locator('input[type=password]').count(),0);
+  async function closePopup(p){await p.locator('#popup').getByRole('button',{name:'閉じる',exact:true}).click()}
+  const a=await page();await a.goto(url+'#manage='+managerKey);await ready(a,5);await a.locator('#shareTop').click();assert(await a.locator('#adminPanel').isVisible());assert.equal(await a.locator('input[type=password]').count(),0);
   const plain=await page();await plain.goto(url);await plain.locator('#loginPanel').waitFor();assert(!(await plain.locator('#operatorArea').isVisible()));
   await a.locator('#createEditLinkBtn').click();await a.locator('#popup .output-box').waitFor();const old=await a.locator('#popup .output-box').innerText();assert(old.endsWith('#edit='+existingEdit));await closePopup(a);
   const b=await page(),d=await page();await Promise.all([b.goto(old),d.goto(old)]);await Promise.all([ready(b,5),ready(d,5)]);
@@ -41,7 +41,7 @@ const server=http.createServer((req,res)=>{
   const e=await page();await e.goto(next);await ready(e,6);await e.locator('.plus').click();await v.waitForFunction(()=>document.querySelector('#viewerTotal').textContent==='7');
   await env.withSecurityRulesDisabled(ctx=>ctx.database().ref("managerKeyV3").set({key:nextManager,generation:2}));
   await a.locator('#accessStatus').filter({hasText:'無効です'}).waitFor();await ready(e,7);assert.equal(await v.locator('#viewerTotal').innerText(),'7');
-  const newer=await page();await newer.goto(url+'#manage='+nextManager);await ready(newer,7);assert(await newer.locator('#adminPanel').isVisible());
+  const newer=await page();await newer.goto(url+'#manage='+nextManager);await ready(newer,7);await newer.locator('#shareTop').click();assert(await newer.locator('#adminPanel').isVisible());
   await newer.locator('#revokeEditLinkBtn').click();await e.locator('#accessStatus').filter({hasText:'無効です'}).waitFor();await ready(newer,7);assert.equal(await v.locator('#viewerTotal').innerText(),'7');
   assert.deepEqual(errors,[]);console.log('PASS actual SDK 9.22.2 + Auth/RTDB emulators: anonymous manager and editors, manager key rotation with staff/viewer retained, simultaneous transactions, undo, browser clipboard, live viewer, rotate and revoke with unchanged viewer URL.');
  }finally{for(const ctx of ctxs)await ctx.close();await br.close();server.close();await env.cleanup()}
